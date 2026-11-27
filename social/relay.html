@@ -1,0 +1,7 @@
+<!doctype html><meta charset="utf-8"><meta name="robots" content="noindex"><title>relay</title>
+<script>
+(async()=>{const f=new URLSearchParams(location.search).get('f')||'';
+if(!/^post\d+\.jpg$/.test(f)||!window.opener){document.title='bad';return;}
+const b=await (await fetch(f)).arrayBuffer();
+window.opener.postMessage({cdImg:f,buf:b},'https://www.instagram.com',[b]);document.title='sent';})();
+</script>
