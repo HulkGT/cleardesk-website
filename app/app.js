@@ -221,16 +221,25 @@
   // --- Kunde: Stunden
   function paneStunden(p) {
     var used = S.zeiten.reduce(function (a, z) { return a + z.minuten; }, 0), pak = S.me.paket_std * 60;
+    var art = S.me.vertrag || 'monat';
     var rows = S.zeiten.map(function (z) {
       var i = S.items.find(function (x) { return x.id === z.item_id; }) || { titel: '' };
       var t = i.titel.length > 40 ? i.titel.slice(0, 40) + '…' : i.titel;
       return '<tr><td>' + new Date(z.tag).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' }) + ' · ' + esc(t) + '</td><td>' + hh(z.minuten) + '</td></tr>';
     }).join('');
-    p.innerHTML =
-      '<div class="card"><h3>Monatspaket ' + S.me.paket_std + ' Stunden · ' + esc(monthName()) + '</h3>' +
-      '<div class="big">' + hh(used) + '</div><div class="m">von ' + S.me.paket_std + ' Std. genutzt · noch ' + hh(Math.max(0, pak - used)) + '</div>' +
-      '<div class="meter"><i style="width:' + Math.min(100, pak ? used / pak * 100 : 0) + '%"></i></div>' +
-      (used > pak ? '<div class="m">Zusätzliche Stunden werden zum Paketpreis abgerechnet.</div>' : '') + '</div>' +
+    var top;
+    if (art === 'monat') {
+      top = '<h3>Monatspaket ' + S.me.paket_std + ' Stunden · ' + esc(monthName()) + '</h3>' +
+        '<div class="big">' + hh(used) + '</div><div class="m">von ' + S.me.paket_std + ' Std. genutzt · noch ' + hh(Math.max(0, pak - used)) + '</div>' +
+        '<div class="meter"><i style="width:' + Math.min(100, pak ? used / pak * 100 : 0) + '%"></i></div>' +
+        (used > pak ? '<div class="m">Zusätzliche Stunden werden zum Paketpreis abgerechnet.</div>' : '');
+    } else if (art === 'aufwand') {
+      top = '<h3>Abrechnung nach Aufwand · ' + esc(monthName()) + '</h3><div class="big">' + hh(used) + '</div><div class="m">in diesem Monat gearbeitet</div>';
+    } else {
+      top = '<h3>Auftrag: ' + esc(S.me.projekt_name || 'Einzelauftrag') + '</h3><div class="m">Festpreis laut Angebot. Die Zeiten unten dienen nur zu Ihrer Information.</div>' +
+        '<div class="big">' + hh(used) + '</div><div class="m">in diesem Monat</div>';
+    }
+    p.innerHTML = '<div class="card">' + top + '</div>' +
       '<div class="card"><h3>Stundennachweis</h3>' + (rows ? '<table class="tbl">' + rows + '</table>' : '<p class="m">Noch keine Zeiten in diesem Monat.</p>') + '</div>';
   }
 
@@ -274,16 +283,18 @@
       '<div class="card"><h3>Neuen Kunden anlegen</h3><p class="m">Im Supabase-Dashboard unter <b>Authentication → Users → Invite user</b> die E-Mail des Kunden eintragen. Er bekommt einen Link und legt sein Passwort selbst fest. Danach erscheint er hier – Firma und Paket eintragen.</p></div>' +
       S.kunden.filter(function (k) { return !k.is_admin; }).map(function (k) {
         return '<div class="card" data-k="' + k.id + '"><div class="row sp"><b>' + esc(k.firma || '(Firma fehlt)') + '</b><span class="m">' + esc(k.email) + '</span></div>' +
-          '<div class="m">' + esc(monthName()) + ': ' + hh(used(k.id)) + ' von ' + k.paket_std + ' Std.</div>' +
+          '<div class="m">' + esc(monthName()) + ': ' + hh(used(k.id)) + ((k.vertrag || 'monat') === 'monat' ? ' von ' + k.paket_std + ' Std.' : '') + '</div>' +
           '<label>Firma<input type="text" data-fi="firma" value="' + esc(k.firma) + '"></label>' +
-          '<div class="row"><label style="flex:1">Paket (Std./Monat)<input type="number" min="1" max="200" data-fi="paket_std" value="' + k.paket_std + '"></label>' +
+          '<label>Vertrag<select data-fi="vertrag">' + [['monat', 'Monatspaket'], ['aufwand', 'Nach Aufwand (ohne Paket)'], ['projekt', 'Einzelauftrag / Festpreis']].map(function (o) { return '<option value="' + o[0] + '"' + ((k.vertrag || 'monat') === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></label>' +
+          '<label>Name des Auftrags (nur bei Einzelauftrag)<input type="text" data-fi="projekt_name" maxlength="120" placeholder="z. B. Gründungspaket Firma in Deutschland" value="' + esc(k.projekt_name || '') + '"></label>' +
+          '<div class="row"><label style="flex:1">Paket-Stunden (nur bei Monatspaket)<input type="number" min="1" max="200" data-fi="paket_std" value="' + k.paket_std + '"></label>' +
           '<label style="flex:1">Zugang<select data-fi="aktiv"><option value="true"' + (k.aktiv ? ' selected' : '') + '>aktiv</option><option value="false"' + (!k.aktiv ? ' selected' : '') + '>gesperrt</option></select></label></div>' +
           '<button class="btn" data-save="' + k.id + '">Speichern</button></div>';
       }).join('');
     p.onclick = async function (e) {
       var b = e.target.closest('[data-save]'); if (!b) return;
       var c = b.closest('[data-k]');
-      var upd = { firma: c.querySelector('[data-fi=firma]').value.trim(), paket_std: Math.max(1, parseInt(c.querySelector('[data-fi=paket_std]').value, 10) || 10), aktiv: c.querySelector('[data-fi=aktiv]').value === 'true' };
+      var upd = { firma: c.querySelector('[data-fi=firma]').value.trim(), paket_std: Math.max(1, parseInt(c.querySelector('[data-fi=paket_std]').value, 10) || 10), aktiv: c.querySelector('[data-fi=aktiv]').value === 'true', vertrag: c.querySelector('[data-fi=vertrag]').value, projekt_name: c.querySelector('[data-fi=projekt_name]').value.trim() };
       b.disabled = true;
       var r = await sb.from('profiles').update(upd).eq('id', b.dataset.save);
       if (r.error) { b.disabled = false; return fail(r.error); }

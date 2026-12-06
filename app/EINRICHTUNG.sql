@@ -124,3 +124,12 @@ grant execute on function public.ping() to anon, authenticated;
 
 -- 6) Dich selbst zum Admin machen: E-Mail unten anpassen, dann diese Zeile ausführen
 -- update public.profiles set is_admin = true, firma = 'ClearDesk' where email = 'DEINE-EMAIL@BEISPIEL.DE';
+
+-- 7) Vertragsart je Kunde (Nachtrag 06.12.2026) ------------------------------
+-- monat   = Monatspaket mit festen Stunden (paket_std)
+-- aufwand = Abrechnung nach Aufwand, ohne Paket
+-- projekt = Einzelauftrag/Festpreis (z. B. Gründungspaket), Name in projekt_name
+alter table public.profiles add column if not exists vertrag text not null default 'monat';
+alter table public.profiles add column if not exists projekt_name text not null default '';
+alter table public.profiles drop constraint if exists profiles_vertrag_check;
+alter table public.profiles add constraint profiles_vertrag_check check (vertrag in ('monat','aufwand','projekt'));
