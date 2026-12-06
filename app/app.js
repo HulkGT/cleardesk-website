@@ -12,6 +12,9 @@
   var linkType = LINK ? LINK[1] : null;
 
   var ARTEN_DOK = ['Beleg / Quittung', 'Eingangsrechnung', 'Behördenpost', 'Vertrag', 'Sonstiges'];
+  var LEISTUNGEN = [['Umstellung auf E-Rechnung', 190], ['Vorlagenpaket Geschäftspapiere', 290], ['Starterpaket „Online sichtbar“', 390], ['Logo-Gestaltung', 150], ['Gründungspaket „Firma in Deutschland starten“', 590], ['Sonstiges (eigener Preis)', 0]];
+  function eur(n) { return Number(n).toLocaleString('de-DE', { minimumFractionDigits: 0, maximumFractionDigits: 2 }) + ' €'; }
+  function fpText(i) { return i.festpreis ? (i.fp_leistung || 'Festpreis') + (i.fp_betrag ? ' · ' + eur(i.fp_betrag) + ' zzgl. MwSt.' : '') : ''; }
   var LBL = { neu: 'Neu', arb: 'In Arbeit', frage: 'Rückfrage', ok: 'Erledigt' };
   var OFFLINE = 'Der Kundenbereich ist gerade kurz nicht erreichbar. Schicken Sie Ihre Unterlagen und Aufgaben bitte per E-Mail an ' + MAIL + ' – es geht nichts verloren.';
 
@@ -196,6 +199,7 @@
       (admin ? ' <b>' + esc(kunde.firma || kunde.email || '?') + '</b>' : '') + '</span>' +
       '<span>' + (i.festpreis ? '<span class="kind" style="background:#f4ead6;color:#6b4f12">Festpreis</span> ' : '') + '<span class="st s-' + i.status + '">' + LBL[i.status] + '</span></span></div>' +
       '<div style="white-space:pre-wrap">' + esc(i.titel) + '</div>' +
+      (i.festpreis ? '<div class="cust" style="background:#f4ead6;color:#6b4f12">Festpreis: ' + esc(fpText(i)) + ' – nicht aus dem Monatspaket</div>' : '') +
       (i.antwort ? '<div class="' + (i.status === 'ok' ? 'okm' : 'msg') + '">ClearDesk: ' + esc(i.antwort) + '</div>' : '') +
       (i.kunde_notiz ? '<div class="cust">' + (admin ? 'Kunde' : 'Sie') + ': ' + esc(i.kunde_notiz) + '</div>' : '') +
       (admin && mins ? '<div class="m">Diesen Monat gebucht: ' + hh(mins) + '</div>' +
@@ -213,7 +217,13 @@
         '<button class="btn2" data-a="15" data-id="' + i.id + '">+15 Min.</button>' +
         '<button class="btn2" data-a="60" data-id="' + i.id + '">+1 Std.</button>' +
         '<button class="btn" data-a="ok" data-id="' + i.id + '">Erledigt</button>' +
-        '<button class="btn2" data-a="fp" data-id="' + i.id + '">' + (i.festpreis ? 'Doch aufs Paket' : 'Festpreis (nicht aufs Paket)') + '</button></div>';
+        '</div>' +
+        '<details' + (i.festpreis ? '' : '') + '><summary class="m" style="cursor:pointer">' + (i.festpreis ? 'Festpreis ändern / zurück aufs Paket' : 'Als Festpreis-Leistung abrechnen (nicht aufs Paket)') + '</summary>' +
+        '<div class="row" style="margin-top:8px"><label style="flex:2">Leistung<select data-fpl="' + i.id + '">' + LEISTUNGEN.map(function (l) {
+          return '<option data-p="' + l[1] + '"' + (i.fp_leistung === l[0] ? ' selected' : '') + '>' + esc(l[0]) + '</option>'; }).join('') + '</select></label>' +
+        '<label style="flex:1">Preis netto (€)<input type="number" min="0" step="0.01" data-fpb="' + i.id + '" value="' + (i.fp_betrag != null && i.festpreis ? i.fp_betrag : LEISTUNGEN[0][1]) + '"></label></div>' +
+        '<div class="act"><button class="btn" data-a="fp" data-id="' + i.id + '">Festpreis speichern</button>' +
+        (i.festpreis ? '<button class="btn2" data-a="fpoff" data-id="' + i.id + '">Doch aufs Paket</button>' : '') + '</div></details>';
     }
     if (admin && i.status === 'ok') {
       h += '<div class="act"><button class="btn2" data-a="15" data-id="' + i.id + '">+15 Min.</button><button class="btn2" data-a="arb" data-id="' + i.id + '">Wieder öffnen</button></div>';
@@ -242,7 +252,7 @@
       var i = S.items.find(function (x) { return x.id === z.item_id; }) || { titel: '' };
       var t = i.titel.length > 40 ? i.titel.slice(0, 40) + '…' : i.titel;
       return '<tr><td>' + new Date(z.tag + 'T12:00').toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' }) + ' · ' + esc(t) +
-        (i.festpreis ? ' <span class="m">(Festpreis, nicht im Paket)</span>' : '') + '</td><td>' + hh(z.minuten) + '</td></tr>';
+        (i.festpreis ? ' <span class="m">(' + esc(i.fp_leistung || 'Festpreis') + ', nicht im Paket)</span>' : '') + '</td><td>' + hh(z.minuten) + '</td></tr>';
     }).join('');
     var nav = '<div class="row sp"><button class="btn2" data-m="-1" aria-label="Vormonat">‹</button><b>' + esc(monthName(off)) + '</b>' +
       '<button class="btn2" data-m="1" aria-label="Nächster Monat"' + (off >= 0 ? ' disabled' : '') + '>›</button></div>';
@@ -277,6 +287,10 @@
     p.innerHTML = '<div class="filt">' + [['offen', 'Offen'], ['alle', 'Alle']].concat(kunden.map(function (k) { return [k.id, k.firma || k.email]; }))
       .map(function (f) { return '<button data-f="' + esc(f[0]) + '" aria-pressed="' + (S.filter === f[0]) + '">' + esc(f[1]) + '</button>'; }).join('') + '</div>' +
       (list.length ? list.map(function (i) { return itemCard(i, true); }).join('') : '<p class="m">Keine Vorgänge.</p>');
+    p.onchange = function (e) {
+      var sl = e.target.closest('[data-fpl]'); if (!sl) return;
+      var pr = sl.selectedOptions[0].dataset.p; if (+pr) p.querySelector('[data-fpb="' + sl.dataset.fpl + '"]').value = pr;
+    };
     p.onclick = async function (e) {
       var f = e.target.closest('[data-f]');
       if (f) { S.filter = f.dataset.f; render(); return; }
@@ -294,7 +308,10 @@
       b.disabled = true;
       var r;
       if (a === 'fp') {
-        r = await sb.from('items').update({ festpreis: !i.festpreis, updated_at: new Date().toISOString() }).eq('id', id);
+        var bet = parseFloat(p.querySelector('[data-fpb="' + id + '"]').value);
+        r = await sb.from('items').update({ festpreis: true, fp_leistung: p.querySelector('[data-fpl="' + id + '"]').value, fp_betrag: isNaN(bet) ? null : bet, updated_at: new Date().toISOString() }).eq('id', id);
+      } else if (a === 'fpoff') {
+        r = await sb.from('items').update({ festpreis: false, fp_leistung: '', fp_betrag: null, updated_at: new Date().toISOString() }).eq('id', id);
       } else if (a === '15' || a === '60') {
         r = await sb.from('zeiten').insert({ item_id: id, client_id: i.client_id, minuten: +a });
         if (!r.error && i.status === 'neu') r = await sb.from('items').update({ status: 'arb', updated_at: new Date().toISOString() }).eq('id', id);

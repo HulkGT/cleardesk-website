@@ -136,3 +136,7 @@ alter table public.profiles add constraint profiles_vertrag_check check (vertrag
 
 -- 8) Festpreis-Aufträge (Nachtrag 06.12.2026): Zeiten dazu zählen nicht aufs Monatspaket
 alter table public.items add column if not exists festpreis boolean not null default false;
+
+-- 9) Festpreis-Leistung und Betrag je Vorgang (Nachtrag 06.12.2026)
+alter table public.items add column if not exists fp_leistung text not null default '';
+alter table public.items add column if not exists fp_betrag numeric(10,2);
