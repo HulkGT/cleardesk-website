@@ -67,6 +67,8 @@ revoke all on public.profiles, public.items, public.zeiten from anon;
 grant select, update          on public.profiles to authenticated;
 grant select, insert, update, delete on public.items  to authenticated;
 grant select, insert, update, delete on public.zeiten to authenticated;
+-- Für die Einladungs-Funktion (Server-Seite, umgeht RLS bewusst)
+grant all on public.profiles, public.items, public.zeiten to service_role;
 
 alter table public.profiles enable row level security;
 alter table public.items    enable row level security;
