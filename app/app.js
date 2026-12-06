@@ -47,7 +47,7 @@
   }
   function abrHtml(k, off) {
     var a = abrechnung(k, off);
-    var h = '<div class="card"><h3>Voraussichtliche Rechnung · ' + esc(monthName(off)) + '</h3>';
+    var h = '<div class="card"><div class="sech">Voraussichtliche Rechnung · ' + esc(monthName(off)) + '</div>';
     if (!a.zeilen.length) h += '<p class="m">Für diesen Monat fällt bisher nichts an.</p>';
     else h += '<table class="tbl">' + a.zeilen.map(function (z) { return '<tr><td>' + esc(z[0]) + '</td><td>' + eur(z[1]) + '</td></tr>'; }).join('') +
       '<tr><td>Summe netto</td><td>' + eur(a.netto) + '</td></tr><tr><td>zzgl. 19 % MwSt.</td><td>' + eur(a.mwst) + '</td></tr>' +
@@ -195,10 +195,10 @@
   // --- Kunde: Senden
   function paneSenden(p) {
     p.innerHTML =
-      '<div class="card"><h3>Aufgabe an ClearDesk</h3>' +
+      '<div class="card"><div class="sech">Aufgabe an ClearDesk</div>' +
       '<label>Was soll erledigt werden?<textarea id="ta" maxlength="2000" placeholder="z. B. Bitte Mahnung an Kunde Müller schreiben, Rechnung 2026-041"></textarea></label>' +
       '<button class="btn" id="sa">Aufgabe senden</button></div>' +
-      '<div class="card"><h3>Dokument schicken</h3>' +
+      '<div class="card"><div class="sech">Dokument schicken</div>' +
       '<p class="m">Dokumente werden aus Datenschutzgründen nicht in der App gespeichert. Sie tragen das Dokument hier ein und schicken es dann per E-Mail – Ihr E-Mail-Programm öffnet sich mit dem richtigen Betreff.</p>' +
       '<label>Art<select id="dk">' + ARTEN_DOK.map(function (k) { return '<option>' + esc(k) + '</option>'; }).join('') + '</select></label>' +
       '<label>Kurze Beschreibung<input type="text" id="dt" maxlength="300" placeholder="z. B. Rechnung Druckerei Dezember"></label>' +
@@ -232,11 +232,11 @@
       '<div class="row sp"><span><span class="kind">' + esc(i.art) + '</span> <span class="m">#' + i.id + ' · ' + dt(i.created_at) + '</span>' +
       (admin ? ' <b>' + esc(kunde.firma || kunde.email || '?') + '</b>' : '') + '</span>' +
       '<span>' + (i.festpreis ? '<span class="kind" style="background:#f4ead6;color:#6b4f12">Festpreis</span> ' : '') + '<span class="st s-' + i.status + '">' + LBL[i.status] + '</span></span></div>' +
-      '<div style="white-space:pre-wrap">' + esc(i.titel) + '</div>' +
+      '<div style="white-space:pre-wrap;font-weight:600">' + esc(i.titel) + '</div>' +
       (i.festpreis ? '<div class="cust" style="background:#f4ead6;color:#6b4f12">Festpreis: ' + esc(fpText(i)) + ' – nicht aus dem Monatspaket</div>' : '') +
       (i.antwort ? '<div class="' + (i.status === 'ok' ? 'okm' : 'msg') + '">ClearDesk: ' + esc(i.antwort) + '</div>' : '') +
       (i.kunde_notiz ? '<div class="cust">' + (admin ? 'Kunde' : 'Sie') + ': ' + esc(i.kunde_notiz) + '</div>' : '') +
-      (admin && mins ? '<div class="m">Diesen Monat gebucht: ' + hh(mins) + '</div>' +
+      (admin && mins ? '<div class="m">Diesen Monat gebucht: <b>' + hh(mins) + '</b> – ' + (i.festpreis ? 'Festpreis, nicht aufs Paket' : (function () { var kd = S.kunden.find(function (x) { return x.id === i.client_id; }) || {}; return (kd.vertrag || 'monat') === 'monat' ? 'zählt aufs Monatspaket' : (kd.vertrag === 'aufwand' ? 'nach Aufwand' : 'Einzelauftrag'); })()) + '</div>' +
         '<div class="act">' + S.zeiten.filter(function (z) { return z.item_id === i.id && inMonth(z.tag, 0); }).map(function (z) {
           return '<button class="btn2" data-dz="' + z.id + '" title="Diese Zeit löschen">' + new Date(z.tag + 'T12:00').toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' }) + ' · ' + hh(z.minuten) + ' ✕</button>';
         }).join('') + '</div>' : '');
@@ -267,7 +267,14 @@
 
   // --- Kunde: Vorgänge
   function paneVorgaenge(p) {
-    p.innerHTML = S.items.length ? S.items.map(function (i) { return itemCard(i, false); }).join('') : '<p class="m">Noch keine Vorgänge.</p>';
+    var frage = S.items.filter(function (i) { return i.status === 'frage'; });
+    var lauf = S.items.filter(function (i) { return i.status === 'neu' || i.status === 'arb'; });
+    var fertig = S.items.filter(function (i) { return i.status === 'ok'; });
+    var card = function (i) { return itemCard(i, false); };
+    p.innerHTML = !S.items.length ? '<p class="m">Noch keine Vorgänge. Unter „Senden“ schicken Sie die erste Aufgabe.</p>' :
+      (frage.length ? '<div class="sech" style="background:#1f4f82">Ihre Antwort wird benötigt (' + frage.length + ')</div>' + frage.map(card).join('') : '') +
+      '<div class="sech">In Bearbeitung (' + lauf.length + ')</div>' + (lauf.length ? lauf.map(card).join('') : '<p class="m">Nichts offen.</p>') +
+      (fertig.length ? '<details class="card"><summary style="cursor:pointer"><b>Erledigt (' + fertig.length + ')</b> <span class="m">– antippen zum Anzeigen</span></summary><div style="margin-top:10px">' + fertig.map(card).join('') + '</div></details>' : '');
     p.onclick = async function (e) {
       var b = e.target.closest('[data-ans]'); if (!b) return;
       var id = +b.dataset.ans, t = p.querySelector('[data-r="' + id + '"]').value.trim();
@@ -293,20 +300,20 @@
     var top, fest = k.fest ? '<div class="m">Zusätzlich ' + hh(k.fest) + ' für Festpreis-Aufträge (nicht im Paket).</div>' : '';
     if (art === 'monat') {
       var ges = k.pak + k.carry;
-      top = '<h3>Monatspaket ' + S.me.paket_std + ' Stunden</h3>' +
+      top = '<div class="sech">Monatspaket ' + S.me.paket_std + ' Stunden</div>' +
         (k.carry ? '<div class="m">' + hh(k.pak) + ' Paket + ' + hh(k.carry) + ' Übertrag aus ' + esc(mStart(off - 1).toLocaleDateString('de-DE', { month: 'long' })) + '</div>' : '') +
         '<div class="big">' + hh(k.used) + '</div><div class="m">von ' + hh(ges) + ' genutzt · noch ' + hh(Math.max(0, ges - k.used)) + '</div>' +
         '<div class="meter"><i style="width:' + Math.min(100, ges ? k.used / ges * 100 : 0) + '%"></i></div>' +
         (k.used > ges ? '<div class="m">' + hh(k.used - ges) + ' über dem Paket – werden zum Paketpreis abgerechnet.</div>' : '') +
         '<div class="m small">Nicht genutzte Stunden können einmalig in den Folgemonat übertragen werden.</div>' + fest;
     } else if (art === 'aufwand') {
-      top = '<h3>Abrechnung nach Aufwand</h3><div class="big">' + hh(k.used) + '</div><div class="m">in diesem Monat gearbeitet</div>' + fest;
+      top = '<div class="sech">Abrechnung nach Aufwand</div><div class="big">' + hh(k.used) + '</div><div class="m">in diesem Monat gearbeitet</div>' + fest;
     } else {
-      top = '<h3>Auftrag: ' + esc(S.me.projekt_name || 'Einzelauftrag') + '</h3><div class="m">Festpreis laut Angebot. Die Zeiten dienen nur zu Ihrer Information.</div>' +
+      top = '<div class="sech">Auftrag: ' + esc(S.me.projekt_name || 'Einzelauftrag') + '</div><div class="m">Festpreis laut Angebot. Die Zeiten dienen nur zu Ihrer Information.</div>' +
         '<div class="big">' + hh(k.used + k.fest) + '</div><div class="m">in diesem Monat</div>';
     }
     p.innerHTML = '<div class="card">' + nav + top + '</div>' + abrHtml(S.me, off) +
-      '<div class="card"><h3>Stundennachweis</h3>' + (rows ? '<table class="tbl">' + rows + '</table>' : '<p class="m">Keine Zeiten in diesem Monat.</p>') + '</div>';
+      '<div class="card"><div class="sech">Stundennachweis</div>' + (rows ? '<table class="tbl">' + rows + '</table>' : '<p class="m">Keine Zeiten in diesem Monat.</p>') + '</div>';
     p.onclick = function (e) { var m = e.target.closest('[data-m]'); if (!m || m.disabled) return; S.off = Math.min(0, Math.max(-12, S.off + +m.dataset.m)); render(); };
   }
 
@@ -364,14 +371,21 @@
   function paneKunden(p) {
 
     p.innerHTML =
-      '<div class="card"><h3>Neuen Kunden einladen</h3>' +
+      '<details class="card kc"' + (S.openInv ? ' open' : '') + ' id="invbox"><summary style="cursor:pointer;list-style:none"><div class="row sp"><h3>＋ Neuen Kunden einladen</h3><span class="m">▾</span></div></summary>' +
+      '<div style="display:grid;gap:10px;margin-top:10px">' +
       '<p class="m">Der Kunde bekommt eine E-Mail mit Link und legt sein Passwort selbst fest.</p>' +
       '<label>E-Mail des Kunden<input type="email" id="ne" maxlength="200"></label>' +
       '<label>Firma<input type="text" id="nf" maxlength="120"></label>' +
-      '<label>Vertrag<select id="nv"><option value="monat">Monatspaket</option><option value="aufwand">Nach Aufwand (ohne Paket)</option><option value="projekt">Einzelauftrag / Festpreis</option></select></label>' +
-      '<div class="row"><label style="flex:1">Paket-Stunden<input type="number" id="np" min="1" max="200" value="10"></label>' +
-      '<label style="flex:2">Name des Auftrags (bei Einzelauftrag)<input type="text" id="nn" maxlength="120"></label></div>' +
-      '<button class="btn" id="ninv">Einladung senden</button><p class="err" id="nerr" role="alert"></p></div>' +
+      '<div class="sech">Laufender Vertrag</div>' +
+      '<label><select id="nv">' + [['m10', 'Monatspaket 10 Std. – 420 €/Monat'], ['m20', 'Monatspaket 20 Std. – 800 €/Monat'], ['mx', 'Monatspaket mit eigener Stundenzahl'], ['aufwand', 'Nach Aufwand – 45 €/Std.'], ['projekt', 'Kein laufender Vertrag, nur Einzelleistungen']]
+        .map(function (o) { return '<option value="' + o[0] + '">' + o[1] + '</option>'; }).join('') + '</select></label>' +
+      '<div class="row hidden" id="nmx"><label style="flex:1">Stunden/Monat<input type="number" id="np" min="1" max="200" value="15"></label><label style="flex:1">Preis €/Monat netto<input type="number" id="npr" min="0" step="0.01" value="630"></label></div>' +
+      '<div class="sech">Festpreis-Leistungen dazubuchen</div>' +
+      '<p class="m">Optional. Jede angehakte Leistung wird beim Kunden als Vorgang mit Festpreis angelegt.</p>' +
+      LEISTUNGEN.filter(function (l) { return l[1]; }).map(function (l, n) {
+        return '<div class="row" style="align-items:center"><label style="flex:2;flex-direction:row;display:flex;gap:8px;align-items:center;color:var(--ink)"><input type="checkbox" data-nl="' + n + '" style="width:22px;height:22px;flex:none">' + esc(l[0]) + '</label>' +
+          '<label style="flex:1"><input type="number" min="0" step="0.01" data-nlp="' + n + '" value="' + l[1] + '" aria-label="Preis ' + esc(l[0]) + '"></label></div>'; }).join('') +
+      '<button class="btn" id="ninv">Einladung senden</button><p class="err" id="nerr" role="alert"></p></div></details>' +
       (function () {
         var ks = S.kunden.filter(function (k) { return !k.is_admin; });
         if (!ks.length) return '<h2 style="margin:18px 0 10px">Aktuelle Kunden</h2><p class="m">Noch keine Kunden.</p>';
@@ -397,7 +411,7 @@
             '<div class="m">' + mine.length + ' Vorgänge, davon ' + offen + ' offen</div>' +
             '<div><div class="sech">Stunden</div><table class="tbl">' + monate + '</table></div>' +
             '<div><div class="sech">Gebuchte Festpreis-Leistungen</div>' + (fpRows ? '<table class="tbl">' + fpRows + '</table>' : '<p class="m">Keine.</p>') + '</div>' +
-            abrHtml(k, 0).replace('<div class="card">', '<div>').replace('<h3>', '<div class="sech">').replace('</h3>', '</div>') +
+            abrHtml(k, 0).replace('<div class="card">', '<div>') +
             '<button class="btn2" data-show="' + k.id + '">Vorgänge dieses Kunden ansehen</button>' +
             '<details><summary class="m" style="cursor:pointer">Vertrag und Zugang ändern</summary><div style="display:grid;gap:10px;margin-top:10px">' +
             '<label>Firma<input type="text" data-fi="firma" value="' + esc(k.firma) + '"></label>' +
@@ -413,6 +427,7 @@
         }).join('');
       })();
     p.onchange = function (e) {
+      if (e.target.id === 'nv') document.getElementById('nmx').classList.toggle('hidden', e.target.value !== 'mx');
       if (e.target.matches('[data-fi=aktiv]')) {
         var w = e.target.closest('[data-k]').querySelector('[data-abs-wrap]');
         w.classList.toggle('hidden', e.target.value !== 'false');
@@ -425,8 +440,15 @@
         if (!em) { document.getElementById('ne').focus(); return; }
         nb.disabled = true; nerr.textContent = '';
         try {
-          var ri = await sb.functions.invoke('kunde-einladen', { body: { email: em, firma: document.getElementById('nf').value, vertrag: document.getElementById('nv').value,
-            paket_std: document.getElementById('np').value, projekt_name: document.getElementById('nn').value } });
+          var nv = document.getElementById('nv').value;
+          var cfg = nv === 'm10' ? { vertrag: 'monat', paket_std: 10, monatspreis: 420 } : nv === 'm20' ? { vertrag: 'monat', paket_std: 20, monatspreis: 800 } :
+            nv === 'mx' ? { vertrag: 'monat', paket_std: +document.getElementById('np').value || 10, monatspreis: parseFloat(document.getElementById('npr').value) || null } :
+            nv === 'aufwand' ? { vertrag: 'aufwand', paket_std: 10, stundensatz: 45 } : { vertrag: 'projekt', paket_std: 10 };
+          var fl = LEISTUNGEN.filter(function (l) { return l[1]; }).map(function (l, n) {
+            return document.querySelector('[data-nl="' + n + '"]').checked ? { name: l[0], preis: parseFloat(document.querySelector('[data-nlp="' + n + '"]').value) } : null; }).filter(Boolean);
+          if (cfg.vertrag === 'projekt') cfg.projekt_name = fl.map(function (x) { return x.name; }).join(', ');
+          var ri = await sb.functions.invoke('kunde-einladen', { body: { email: em, firma: document.getElementById('nf').value, vertrag: cfg.vertrag,
+            paket_std: cfg.paket_std, projekt_name: cfg.projekt_name || '' } });
           var msg = ri.error ? ((ri.error.context && ri.error.context.json ? (await ri.error.context.json()).error : '') || ri.error.message) : (ri.data && ri.data.error);
           if (msg) throw new Error(msg);
         } catch (x) {
@@ -434,10 +456,18 @@
           nerr.textContent = 'Fehler: ' + x.message;
           return;
         }
-        S.note = 'Einladung an ' + em + ' gesendet.'; load(); return;
+        // Preise und Festpreis-Leistungen nachtragen (als Admin erlaubt)
+        var np = await sb.from('profiles').select('id').eq('email', em.toLowerCase()).single();
+        if (!np.error && np.data) {
+          var pu = {}; if (cfg.monatspreis != null) pu.monatspreis = cfg.monatspreis; if (cfg.stundensatz != null) pu.stundensatz = cfg.stundensatz;
+          if (Object.keys(pu).length) await sb.from('profiles').update(pu).eq('id', np.data.id);
+          if (fl.length) await sb.from('items').insert(fl.map(function (x) { return { client_id: np.data.id, art: 'Aufgabe', titel: x.name, festpreis: true, fp_leistung: x.name, fp_betrag: isNaN(x.preis) ? null : x.preis }; }));
+        }
+        S.openInv = false;
+        S.note = 'Einladung an ' + em + ' gesendet' + (fl.length ? ', ' + fl.length + ' Festpreis-Leistung(en) angelegt' : '') + '.'; load(); return;
       }
       var kc = e.target.closest('summary') && e.target.closest('details.kc');
-      if (kc) S.openK = kc.open ? null : kc.dataset.k;
+      if (kc && kc.id === 'invbox') S.openInv = !kc.open; else if (kc) S.openK = kc.open ? null : kc.dataset.k;
       var sh = e.target.closest('[data-show]');
       if (sh) { S.filter = sh.dataset.show; S.tab = 'eingang'; render(); window.scrollTo(0, 0); return; }
       var b = e.target.closest('[data-save]'); if (!b) return;
