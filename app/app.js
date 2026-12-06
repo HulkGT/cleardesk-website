@@ -185,7 +185,10 @@
       '<div style="white-space:pre-wrap">' + esc(i.titel) + '</div>' +
       (i.antwort ? '<div class="' + (i.status === 'ok' ? 'okm' : 'msg') + '">ClearDesk: ' + esc(i.antwort) + '</div>' : '') +
       (i.kunde_notiz ? '<div class="cust">' + (admin ? 'Kunde' : 'Sie') + ': ' + esc(i.kunde_notiz) + '</div>' : '') +
-      (admin && mins ? '<div class="m">Diesen Monat gebucht: ' + hh(mins) + '</div>' : '');
+      (admin && mins ? '<div class="m">Diesen Monat gebucht: ' + hh(mins) + '</div>' +
+        '<div class="act">' + S.zeiten.filter(function (z) { return z.item_id === i.id; }).map(function (z) {
+          return '<button class="btn2" data-dz="' + z.id + '" title="Diese Zeit löschen">' + new Date(z.tag).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' }) + ' · ' + hh(z.minuten) + ' ✕</button>';
+        }).join('') + '</div>' : '');
     if (!admin && i.status === 'frage') {
       h += '<label>Ihre Antwort<textarea data-r="' + i.id + '" maxlength="2000"></textarea></label><button class="btn" data-ans="' + i.id + '">Antwort senden</button>';
     }
@@ -257,6 +260,14 @@
     p.onclick = async function (e) {
       var f = e.target.closest('[data-f]');
       if (f) { S.filter = f.dataset.f; render(); return; }
+      var dz = e.target.closest('[data-dz]');
+      if (dz) {
+        if (dz.dataset.sure !== '1') { dz.dataset.sure = '1'; dz.textContent = 'Wirklich löschen?'; dz.classList.add('gold'); return; }
+        dz.disabled = true;
+        var rd = await sb.from('zeiten').delete().eq('id', +dz.dataset.dz);
+        if (rd.error) { dz.disabled = false; return fail(rd.error); }
+        S.note = 'Zeit gelöscht.'; load(); return;
+      }
       var b = e.target.closest('[data-a]'); if (!b) return;
       var id = +b.dataset.id, a = b.dataset.a, i = S.items.find(function (x) { return x.id === id; });
       var txt = (p.querySelector('[data-t="' + id + '"]') || { value: '' }).value.trim();
