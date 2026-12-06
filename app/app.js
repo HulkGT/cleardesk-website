@@ -253,7 +253,7 @@
       (i.festpreis ? '<div class="cust" style="background:#f4ead6;color:#6b4f12">Festpreis: ' + esc(fpText(i)) + ' – nicht aus dem Monatspaket</div>' : '') +
       (i.antwort ? '<div class="' + (i.status === 'ok' ? 'okm' : 'msg') + '">ClearDesk: ' + esc(i.antwort) + '</div>' : '') +
       (i.kunde_notiz ? '<div class="cust">' + (admin ? 'Kunde' : 'Sie') + ': ' + esc(i.kunde_notiz) + '</div>' : '') +
-      (admin && mins ? '<div class="m">Diesen Monat gebucht: <b>' + hh(mins) + '</b> – ' + (i.festpreis ? 'Festpreis, nicht aufs Paket' : (function () { var kd = V(S.kunden.find(function (x) { return x.id === i.client_id; }) || {}, 0); return (kd.vertrag || 'monat') === 'monat' ? 'zählt aufs Monatspaket' : (kd.vertrag === 'aufwand' ? 'nach Aufwand' : 'Einzelauftrag'); })()) + '</div>' +
+      (admin && mins ? '<div class="m">Diesen Monat gebucht: <b>' + hh(mins) + '</b> – ' + (i.festpreis ? 'Festpreis, nicht aufs Paket' : (function () { var kd = V(S.kunden.find(function (x) { return x.id === i.client_id; }) || {}, 0); return (kd.vertrag || 'monat') === 'monat' ? 'zählt aufs Monatspaket' : 'nach Aufwand (kein Paket)'; })()) + '</div>' +
         '<div class="act">' + S.zeiten.filter(function (z) { return z.item_id === i.id && inMonth(z.tag, 0); }).map(function (z) {
           return '<button class="btn2" data-dz="' + z.id + '" title="Diese Zeit löschen">' + new Date(z.tag + 'T12:00').toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' }) + ' · ' + hh(z.minuten) + ' ✕</button>';
         }).join('') + '</div>' : '');
