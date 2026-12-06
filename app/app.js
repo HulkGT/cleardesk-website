@@ -50,6 +50,8 @@
       if (ueber) { var ps = monatspreis(k) / (k.paket_std || 1); zeilen.push(['Zusatzstunden ' + hh(ueber) + ' à ' + eur(r2(ps)), r2(ueber / 60 * ps)]); }
     } else if (v === 'aufwand') {
       if (ko.used) zeilen.push([hh(ko.used) + ' à ' + eur(satz(k)), r2(ko.used / 60 * satz(k))]);
+    } else if (ko.used) {
+      zeilen.push(['Weitere Arbeiten nach Aufwand: ' + hh(ko.used) + ' à ' + eur(satz(k)), r2(ko.used / 60 * satz(k))]);
     }
     S.items.filter(function (i) { return i.client_id === k.id && i.festpreis && i.fp_betrag != null && i.status === 'ok' && inMonth(ymd(new Date(i.updated_at)), off); })
       .forEach(function (i) { zeilen.push([(i.fp_leistung || 'Festpreis') + ' (Festpreis)', +i.fp_betrag]); });
@@ -308,7 +310,7 @@
       var i = S.items.find(function (x) { return x.id === z.item_id; }) || { titel: '' };
       var t = i.titel.length > 40 ? i.titel.slice(0, 40) + '…' : i.titel;
       return '<tr><td>' + new Date(z.tag + 'T12:00').toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' }) + ' · ' + esc(t) +
-        (i.festpreis ? ' <span class="m">(' + esc(i.fp_leistung || 'Festpreis') + ', nicht im Paket)</span>' : '') + '</td><td>' + hh(z.minuten) + '</td></tr>';
+        (i.festpreis ? ' <span class="m">(Festpreis: ' + esc(i.fp_leistung || '') + ')</span>' : ' <span class="m">(' + ({ monat: 'aus dem Paket', aufwand: 'nach Aufwand', projekt: 'nach Aufwand' })[V(S.me, off).vertrag || 'monat'] + ')</span>') + '</td><td>' + hh(z.minuten) + '</td></tr>';
     }).join('');
     var nav = '<div class="row sp"><button class="btn2" data-m="-1" aria-label="Vormonat">‹</button><b>' + esc(monthName(off)) + '</b>' +
       '<button class="btn2" data-m="1" aria-label="Nächster Monat"' + (off >= 0 ? ' disabled' : '') + '>›</button></div>';
@@ -330,8 +332,9 @@
       if (k.fest) ra.push(['Stunden für Festpreis-Aufträge (separat)', hh(k.fest)]);
       top = '<div class="sech">Abrechnung nach Aufwand</div>' + tb(ra);
     } else {
-      top = '<div class="sech">Einzelleistungen' + (vm.projekt_name ? ': ' + esc(vm.projekt_name) : '') + '</div><div class="m">Festpreis laut Angebot. Die Zeiten dienen nur zu Ihrer Information.</div>' +
-        tb([['Gearbeitete Stunden in diesem Monat', hh(k.used + k.fest)]]);
+      var rp = [['Stunden für Festpreis-Leistungen (im Festpreis enthalten)', hh(k.fest)]];
+      if (k.used) rp.push(['Weitere Arbeiten außerhalb der Festpreise (nach Aufwand, je ' + eur(satz(vm)) + ')', '<b>' + hh(k.used) + '</b>']);
+      top = '<div class="sech">Kein Monatspaket – Einzelleistungen</div><div class="m">Festpreis-Leistungen werden zum vereinbarten Preis berechnet, egal wie lange sie dauern.</div>' + tb(rp);
     }
     top += hinweis;
     p.innerHTML = '<div class="card">' + nav + top + '</div>' + abrHtml(S.me, off) +
