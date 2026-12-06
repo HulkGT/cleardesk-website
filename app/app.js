@@ -90,7 +90,7 @@
           if (r2.error) throw r2.error;
         }
       } catch (e) {
-        er.textContent = /Invalid login/i.test(e.message) ? 'E-Mail oder Passwort stimmt nicht.' : (/fetch|network/i.test(e.message) ? OFFLINE : e.message);
+        er.textContent = /Invalid login/i.test(e.message) ? 'E-Mail oder Passwort stimmt nicht.' : /rate limit/i.test(e.message) ? 'Gerade wurden zu viele E-Mails verschickt. Bitte in einer Stunde noch einmal versuchen oder ' + MAIL + ' schreiben.' : (/fetch|network/i.test(e.message) ? OFFLINE : e.message);
       }
       go.disabled = false;
     };
