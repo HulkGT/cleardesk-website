@@ -142,3 +142,7 @@ alter table public.items add column if not exists festpreis boolean not null def
 -- 9) Festpreis-Leistung und Betrag je Vorgang (Nachtrag 06.12.2026)
 alter table public.items add column if not exists fp_leistung text not null default '';
 alter table public.items add column if not exists fp_betrag numeric(10,2);
+
+-- 10) Preise je Kunde (Nachtrag 06.12.2026), leer = Standard (10 Std. 420 €, 20 Std. 800 €, Stundensatz 45 €)
+alter table public.profiles add column if not exists monatspreis numeric(10,2);
+alter table public.profiles add column if not exists stundensatz numeric(10,2);

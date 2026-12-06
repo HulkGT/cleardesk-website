@@ -13,7 +13,7 @@
 
   var ARTEN_DOK = ['Beleg / Quittung', 'Eingangsrechnung', 'Behördenpost', 'Vertrag', 'Sonstiges'];
   var LEISTUNGEN = [['Umstellung auf E-Rechnung', 190], ['Vorlagenpaket Geschäftspapiere', 290], ['Starterpaket „Online sichtbar“', 390], ['Logo-Gestaltung', 150], ['Gründungspaket „Firma in Deutschland starten“', 590], ['Sonstiges (eigener Preis)', 0]];
-  function eur(n) { return Number(n).toLocaleString('de-DE', { minimumFractionDigits: 0, maximumFractionDigits: 2 }) + ' €'; }
+  function eur(n) { n = Number(n); return n.toLocaleString('de-DE', { minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 }) + ' €'; }
   function fpText(i) { return i.festpreis ? (i.fp_leistung || 'Festpreis') + (i.fp_betrag ? ' · ' + eur(i.fp_betrag) + ' zzgl. MwSt.' : '') : ''; }
   var LBL = { neu: 'Neu', arb: 'In Arbeit', frage: 'Rückfrage', ok: 'Erledigt' };
   var OFFLINE = 'Der Kundenbereich ist gerade kurz nicht erreichbar. Schicken Sie Ihre Unterlagen und Aufgaben bitte per E-Mail an ' + MAIL + ' – es geht nichts verloren.';
@@ -26,6 +26,35 @@
   function inMonth(tag, off) { return tag >= ymd(mStart(off)) && tag < ymd(mStart((off || 0) + 1)); }
   function monthName(off) { return mStart(off).toLocaleDateString('de-DE', { month: 'long', year: 'numeric' }); }
   function isFest(itemId) { var i = S.items.find(function (x) { return x.id === itemId; }); return !!(i && i.festpreis); }
+  function monatspreis(k) { return k.monatspreis != null ? +k.monatspreis : (k.paket_std === 10 ? 420 : k.paket_std === 20 ? 800 : k.paket_std * 42); }
+  function satz(k) { return k.stundensatz != null ? +k.stundensatz : 45; }
+  function r2(n) { return Math.round(n * 100) / 100; }
+  // Voraussichtliche Abrechnung (netto) für Monat "off"
+  function abrechnung(k, off) {
+    var v = k.vertrag || 'monat', ko = konto(k, off), zeilen = [];
+    if (v === 'monat') {
+      zeilen.push(['Monatspaket ' + k.paket_std + ' Std.', monatspreis(k)]);
+      var ueber = Math.max(0, ko.used - ko.pak - ko.carry);
+      if (ueber) { var ps = monatspreis(k) / (k.paket_std || 1); zeilen.push(['Zusatzstunden ' + hh(ueber) + ' à ' + eur(r2(ps)), r2(ueber / 60 * ps)]); }
+    } else if (v === 'aufwand') {
+      if (ko.used) zeilen.push([hh(ko.used) + ' à ' + eur(satz(k)), r2(ko.used / 60 * satz(k))]);
+    }
+    S.items.filter(function (i) { return i.client_id === k.id && i.festpreis && i.fp_betrag != null && i.status === 'ok' && inMonth(ymd(new Date(i.updated_at)), off); })
+      .forEach(function (i) { zeilen.push([(i.fp_leistung || 'Festpreis') + ' (Festpreis)', +i.fp_betrag]); });
+    var offen = S.items.filter(function (i) { return i.client_id === k.id && i.festpreis && i.status !== 'ok'; });
+    var netto = r2(zeilen.reduce(function (a, z) { return a + z[1]; }, 0));
+    return { zeilen: zeilen, netto: netto, mwst: r2(netto * 0.19), brutto: r2(netto * 1.19), offen: offen };
+  }
+  function abrHtml(k, off) {
+    var a = abrechnung(k, off);
+    var h = '<div class="card"><h3>Voraussichtliche Rechnung · ' + esc(monthName(off)) + '</h3>';
+    if (!a.zeilen.length) h += '<p class="m">Für diesen Monat fällt bisher nichts an.</p>';
+    else h += '<table class="tbl">' + a.zeilen.map(function (z) { return '<tr><td>' + esc(z[0]) + '</td><td>' + eur(z[1]) + '</td></tr>'; }).join('') +
+      '<tr><td>Summe netto</td><td>' + eur(a.netto) + '</td></tr><tr><td>zzgl. 19 % MwSt.</td><td>' + eur(a.mwst) + '</td></tr>' +
+      '<tr><td><b>Gesamt</b></td><td><b>' + eur(a.brutto) + '</b></td></tr></table>';
+    if (a.offen.length) h += '<p class="m">Noch in Arbeit (wird bei Abschluss berechnet): ' + a.offen.map(function (i) { return esc(i.fp_leistung || i.titel) + (i.fp_betrag != null ? ' – ' + eur(i.fp_betrag) : ''); }).join(', ') + '</p>';
+    return h + '<p class="m small">Unverbindliche Übersicht. Maßgeblich ist die Rechnung von ClearDesk.</p></div>';
+  }
   // Stundenkonto eines Kunden für Monat "off" (0 = aktuell, -1 = Vormonat ...)
   function konto(k, off) {
     var z = S.zeiten.filter(function (x) { return x.client_id === k.id; });
@@ -271,7 +300,7 @@
       top = '<h3>Auftrag: ' + esc(S.me.projekt_name || 'Einzelauftrag') + '</h3><div class="m">Festpreis laut Angebot. Die Zeiten dienen nur zu Ihrer Information.</div>' +
         '<div class="big">' + hh(k.used + k.fest) + '</div><div class="m">in diesem Monat</div>';
     }
-    p.innerHTML = '<div class="card">' + nav + top + '</div>' +
+    p.innerHTML = '<div class="card">' + nav + top + '</div>' + abrHtml(S.me, off) +
       '<div class="card"><h3>Stundennachweis</h3>' + (rows ? '<table class="tbl">' + rows + '</table>' : '<p class="m">Keine Zeiten in diesem Monat.</p>') + '</div>';
     p.onclick = function (e) { var m = e.target.closest('[data-m]'); if (!m || m.disabled) return; S.off = Math.min(0, Math.max(-12, S.off + +m.dataset.m)); render(); };
   }
@@ -359,12 +388,15 @@
             '<div class="row"><span class="kind">' + esc(vtxt) + '</span><span class="m">' + mine.length + ' Vorgänge, davon ' + offen + ' offen</span></div>' +
             '<div><b>Stunden</b><table class="tbl">' + monate + '</table></div>' +
             '<div><b>Gebuchte Festpreis-Leistungen</b>' + (fpRows ? '<table class="tbl">' + fpRows + '</table>' : '<p class="m">Keine.</p>') + '</div>' +
+            abrHtml(k, 0).replace('<div class="card">', '<div>').replace('<h3>', '<b>').replace('</h3>', '</b>') +
             '<button class="btn2" data-show="' + k.id + '">Vorgänge dieses Kunden ansehen</button>' +
             '<details><summary class="m" style="cursor:pointer">Vertrag und Zugang ändern</summary><div style="display:grid;gap:10px;margin-top:10px">' +
             '<label>Firma<input type="text" data-fi="firma" value="' + esc(k.firma) + '"></label>' +
             '<label>Vertrag<select data-fi="vertrag">' + [['monat', 'Monatspaket'], ['aufwand', 'Nach Aufwand (ohne Paket)'], ['projekt', 'Einzelauftrag / Festpreis']].map(function (o) { return '<option value="' + o[0] + '"' + (v === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></label>' +
             '<label>Name des Auftrags (nur bei Einzelauftrag)<input type="text" data-fi="projekt_name" maxlength="120" value="' + esc(k.projekt_name || '') + '"></label>' +
             '<div class="row"><label style="flex:1">Paket-Stunden (nur bei Monatspaket)<input type="number" min="1" max="200" data-fi="paket_std" value="' + k.paket_std + '"></label>' +
+            '<label style="flex:1">Paketpreis €/Monat netto<input type="number" min="0" step="0.01" data-fi="monatspreis" value="' + monatspreis(k) + '"></label>' +
+            '<label style="flex:1">Stundensatz € (nach Aufwand)<input type="number" min="0" step="0.01" data-fi="stundensatz" value="' + satz(k) + '"></label></div><div class="row">' +
             '<label style="flex:1">Zugang zur App<select data-fi="aktiv"><option value="true"' + (k.aktiv ? ' selected' : '') + '>aktiv</option><option value="false"' + (!k.aktiv ? ' selected' : '') + '>gesperrt</option></select></label></div>' +
             '<button class="btn" data-save="' + k.id + '">Änderungen speichern</button></div></details></div>';
         }).join('');
@@ -390,7 +422,8 @@
       if (sh) { S.filter = sh.dataset.show; S.tab = 'eingang'; render(); window.scrollTo(0, 0); return; }
       var b = e.target.closest('[data-save]'); if (!b) return;
       var c = b.closest('[data-k]');
-      var upd = { firma: c.querySelector('[data-fi=firma]').value.trim(), paket_std: Math.max(1, parseInt(c.querySelector('[data-fi=paket_std]').value, 10) || 10), aktiv: c.querySelector('[data-fi=aktiv]').value === 'true', vertrag: c.querySelector('[data-fi=vertrag]').value, projekt_name: c.querySelector('[data-fi=projekt_name]').value.trim() };
+      var upd = { firma: c.querySelector('[data-fi=firma]').value.trim(), paket_std: Math.max(1, parseInt(c.querySelector('[data-fi=paket_std]').value, 10) || 10), aktiv: c.querySelector('[data-fi=aktiv]').value === 'true', vertrag: c.querySelector('[data-fi=vertrag]').value, projekt_name: c.querySelector('[data-fi=projekt_name]').value.trim(),
+        monatspreis: parseFloat(c.querySelector('[data-fi=monatspreis]').value) || null, stundensatz: parseFloat(c.querySelector('[data-fi=stundensatz]').value) || null };
       b.disabled = true;
       var r = await sb.from('profiles').update(upd).eq('id', b.dataset.save);
       if (r.error) { b.disabled = false; return fail(r.error); }
