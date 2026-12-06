@@ -338,18 +338,37 @@
       '<div class="row"><label style="flex:1">Paket-Stunden<input type="number" id="np" min="1" max="200" value="10"></label>' +
       '<label style="flex:2">Name des Auftrags (bei Einzelauftrag)<input type="text" id="nn" maxlength="120"></label></div>' +
       '<button class="btn" id="ninv">Einladung senden</button><p class="err" id="nerr" role="alert"></p></div>' +
-      S.kunden.filter(function (k) { return !k.is_admin; }).map(function (k) {
-        return '<div class="card" data-k="' + k.id + '"><div class="row sp"><b>' + esc(k.firma || '(Firma fehlt)') + '</b><span class="m">' + esc(k.email) + '</span></div>' +
-          (function () { var ko = konto(k, 0), kv = konto(k, -1); return '<div class="m">' + esc(monthName(0)) + ': ' + hh(ko.used) +
-            ((k.vertrag || 'monat') === 'monat' ? ' von ' + hh(ko.pak + ko.carry) + (ko.carry ? ' (inkl. ' + hh(ko.carry) + ' Übertrag)' : '') : '') +
-            (ko.fest ? ' · Festpreis ' + hh(ko.fest) : '') + '<br>' + esc(monthName(-1)) + ': ' + hh(kv.used) + (kv.fest ? ' · Festpreis ' + hh(kv.fest) : '') + '</div>'; })() +
-          '<label>Firma<input type="text" data-fi="firma" value="' + esc(k.firma) + '"></label>' +
-          '<label>Vertrag<select data-fi="vertrag">' + [['monat', 'Monatspaket'], ['aufwand', 'Nach Aufwand (ohne Paket)'], ['projekt', 'Einzelauftrag / Festpreis']].map(function (o) { return '<option value="' + o[0] + '"' + ((k.vertrag || 'monat') === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></label>' +
-          '<label>Name des Auftrags (nur bei Einzelauftrag)<input type="text" data-fi="projekt_name" maxlength="120" placeholder="z. B. Gründungspaket Firma in Deutschland" value="' + esc(k.projekt_name || '') + '"></label>' +
-          '<div class="row"><label style="flex:1">Paket-Stunden (nur bei Monatspaket)<input type="number" min="1" max="200" data-fi="paket_std" value="' + k.paket_std + '"></label>' +
-          '<label style="flex:1">Zugang<select data-fi="aktiv"><option value="true"' + (k.aktiv ? ' selected' : '') + '>aktiv</option><option value="false"' + (!k.aktiv ? ' selected' : '') + '>gesperrt</option></select></label></div>' +
-          '<button class="btn" data-save="' + k.id + '">Speichern</button></div>';
-      }).join('');
+      (function () {
+        var ks = S.kunden.filter(function (k) { return !k.is_admin; });
+        if (!ks.length) return '<h2 style="margin:18px 0 10px">Aktuelle Kunden</h2><p class="m">Noch keine Kunden.</p>';
+        var VT = { monat: 'Monatspaket', aufwand: 'Nach Aufwand', projekt: 'Einzelauftrag' };
+        return '<h2 style="margin:18px 0 10px">Aktuelle Kunden (' + ks.length + ')</h2>' + ks.map(function (k) {
+          var v = k.vertrag || 'monat', ko = konto(k, 0);
+          var mine = S.items.filter(function (i) { return i.client_id === k.id; });
+          var offen = mine.filter(function (i) { return i.status !== 'ok'; }).length;
+          var fps = mine.filter(function (i) { return i.festpreis; });
+          var vtxt = v === 'monat' ? 'Monatspaket ' + k.paket_std + ' Std.' : v === 'projekt' ? 'Einzelauftrag: ' + (k.projekt_name || '–') : 'Nach Aufwand';
+          var monate = [0, -1, -2].map(function (o) { var x = konto(k, o);
+            return '<tr><td style="white-space:nowrap">' + esc(mStart(o).toLocaleDateString('de-DE', { month: 'short', year: 'numeric' })) + '</td><td>' + hh(x.used) + (v === 'monat' ? ' von ' + hh(x.pak + x.carry) : '') + (x.fest ? ' · Festpreis ' + hh(x.fest) : '') + '</td></tr>'; }).join('');
+          var fpRows = fps.length ? fps.map(function (i) {
+            return '<tr><td>' + dt(i.created_at) + ' · ' + esc(i.fp_leistung || i.titel) + ' <span class="st s-' + i.status + '">' + LBL[i.status] + '</span></td><td>' + (i.fp_betrag != null ? eur(i.fp_betrag) : '–') + '</td></tr>'; }).join('') +
+            '<tr><td><b>Summe Festpreise</b> (netto)</td><td><b>' + eur(fps.reduce(function (a, i) { return a + (+i.fp_betrag || 0); }, 0)) + '</b></td></tr>' : '';
+          return '<div class="card" data-k="' + k.id + '">' +
+            '<div class="row sp"><h3>' + esc(k.firma || '(Firma fehlt)') + '</h3>' + (k.aktiv ? '' : '<span class="st s-frage">gesperrt</span>') + '</div>' +
+            '<div class="m">' + esc(k.email) + ' · Kunde seit ' + dt(k.created_at) + '</div>' +
+            '<div class="row"><span class="kind">' + esc(vtxt) + '</span><span class="m">' + mine.length + ' Vorgänge, davon ' + offen + ' offen</span></div>' +
+            '<div><b>Stunden</b><table class="tbl">' + monate + '</table></div>' +
+            '<div><b>Gebuchte Festpreis-Leistungen</b>' + (fpRows ? '<table class="tbl">' + fpRows + '</table>' : '<p class="m">Keine.</p>') + '</div>' +
+            '<button class="btn2" data-show="' + k.id + '">Vorgänge dieses Kunden ansehen</button>' +
+            '<details><summary class="m" style="cursor:pointer">Vertrag und Zugang ändern</summary><div style="display:grid;gap:10px;margin-top:10px">' +
+            '<label>Firma<input type="text" data-fi="firma" value="' + esc(k.firma) + '"></label>' +
+            '<label>Vertrag<select data-fi="vertrag">' + [['monat', 'Monatspaket'], ['aufwand', 'Nach Aufwand (ohne Paket)'], ['projekt', 'Einzelauftrag / Festpreis']].map(function (o) { return '<option value="' + o[0] + '"' + (v === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></label>' +
+            '<label>Name des Auftrags (nur bei Einzelauftrag)<input type="text" data-fi="projekt_name" maxlength="120" value="' + esc(k.projekt_name || '') + '"></label>' +
+            '<div class="row"><label style="flex:1">Paket-Stunden (nur bei Monatspaket)<input type="number" min="1" max="200" data-fi="paket_std" value="' + k.paket_std + '"></label>' +
+            '<label style="flex:1">Zugang zur App<select data-fi="aktiv"><option value="true"' + (k.aktiv ? ' selected' : '') + '>aktiv</option><option value="false"' + (!k.aktiv ? ' selected' : '') + '>gesperrt</option></select></label></div>' +
+            '<button class="btn" data-save="' + k.id + '">Änderungen speichern</button></div></details></div>';
+        }).join('');
+      })();
     p.onclick = async function (e) {
       if (e.target.id === 'ninv') {
         var nb = e.target, nerr = document.getElementById('nerr'), em = document.getElementById('ne').value.trim();
@@ -367,6 +386,8 @@
         }
         S.note = 'Einladung an ' + em + ' gesendet.'; load(); return;
       }
+      var sh = e.target.closest('[data-show]');
+      if (sh) { S.filter = sh.dataset.show; S.tab = 'eingang'; render(); window.scrollTo(0, 0); return; }
       var b = e.target.closest('[data-save]'); if (!b) return;
       var c = b.closest('[data-k]');
       var upd = { firma: c.querySelector('[data-fi=firma]').value.trim(), paket_std: Math.max(1, parseInt(c.querySelector('[data-fi=paket_std]').value, 10) || 10), aktiv: c.querySelector('[data-fi=aktiv]').value === 'true', vertrag: c.querySelector('[data-fi=vertrag]').value, projekt_name: c.querySelector('[data-fi=projekt_name]').value.trim() };
