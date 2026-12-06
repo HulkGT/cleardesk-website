@@ -1,0 +1,306 @@
+/* ClearDesk Kunden-App: Login, Vorgänge, Rückfragen, Stundenstand.
+   Dokumente werden NICHT hier gespeichert, sondern per E-Mail geschickt. */
+(function () {
+  'use strict';
+  var CFG = window.CD_CFG || {};
+  var MAIL = CFG.mail || 'info@cleardesk-service.de';
+  var $app = document.getElementById('app');
+  var $who = document.getElementById('who');
+
+  // Einladungs- oder Passwort-Link erkennen, bevor Supabase die Adresse aufräumt
+  var LINK = (location.hash + location.search).match(/type=(invite|recovery)/);
+  var linkType = LINK ? LINK[1] : null;
+
+  var ARTEN_DOK = ['Beleg / Quittung', 'Eingangsrechnung', 'Behördenpost', 'Vertrag', 'Sonstiges'];
+  var LBL = { neu: 'Neu', arb: 'In Arbeit', frage: 'Rückfrage', ok: 'Erledigt' };
+  var OFFLINE = 'Der Kundenbereich ist gerade kurz nicht erreichbar. Schicken Sie Ihre Unterlagen und Aufgaben bitte per E-Mail an ' + MAIL + ' – es geht nichts verloren.';
+
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function hh(min) { return (Math.round(min / 60 * 100) / 100).toLocaleString('de-DE') + ' Std.'; }
+  function dt(s) { var d = new Date(s); return d.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' }); }
+  function monthStart() { var d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1).toISOString().slice(0, 10); }
+  function monthName() { return new Date().toLocaleDateString('de-DE', { month: 'long', year: 'numeric' }); }
+
+  if (!window.supabase || !CFG.url || CFG.url === 'EINTRAGEN') {
+    $app.innerHTML = '<div class="banner">' + (window.supabase ? 'Die App ist noch nicht eingerichtet.' : esc(OFFLINE)) + '</div>';
+    return;
+  }
+
+  var sb = window.supabase.createClient(CFG.url, CFG.key, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } });
+  var S = { user: null, me: null, tab: 'senden', items: [], zeiten: [], kunden: [], filter: 'offen', note: '', banner: '' };
+
+  function fail(e) {
+    console.error(e);
+    var msg = (e && e.message) || '';
+    if (/fetch|network|Failed|503|502|504|paused/i.test(msg) || !navigator.onLine) S.banner = OFFLINE;
+    else S.banner = 'Das hat nicht geklappt: ' + msg;
+    render();
+  }
+
+  // ---------- Daten ----------
+  async function load() {
+    S.banner = '';
+    try {
+      var p = await sb.from('profiles').select('*').eq('id', S.user.id).single();
+      if (p.error) throw p.error;
+      S.me = p.data;
+      var it = await sb.from('items').select('*').order('created_at', { ascending: false }).limit(300);
+      if (it.error) throw it.error;
+      S.items = it.data;
+      var z = await sb.from('zeiten').select('*').gte('tag', monthStart()).order('tag');
+      if (z.error) throw z.error;
+      S.zeiten = z.data;
+      if (S.me.is_admin) {
+        var k = await sb.from('profiles').select('*').order('firma');
+        if (k.error) throw k.error;
+        S.kunden = k.data;
+        if (S.tab === 'senden') S.tab = 'eingang';
+      }
+    } catch (e) { return fail(e); }
+    render();
+  }
+
+  // ---------- Anmeldung ----------
+  function viewLogin(mode) {
+    $who.innerHTML = '';
+    var reset = mode === 'reset';
+    $app.innerHTML =
+      '<div class="login card"><h2>' + (reset ? 'Passwort zurücksetzen' : 'Anmelden') + '</h2>' +
+      '<p class="m">' + (reset ? 'Sie bekommen einen Link per E-Mail, mit dem Sie ein neues Passwort festlegen.' : 'Ihr Kundenbereich bei ClearDesk.') + '</p>' +
+      '<label>E-Mail<input type="email" id="em" autocomplete="username" required></label>' +
+      (reset ? '' : '<label>Passwort<input type="password" id="pw" autocomplete="current-password" required></label>') +
+      '<button class="btn" id="go">' + (reset ? 'Link senden' : 'Anmelden') + '</button>' +
+      '<p class="err" id="er" role="alert"></p>' +
+      '<button class="btn2" id="sw">' + (reset ? 'Zurück zur Anmeldung' : 'Passwort vergessen?') + '</button>' +
+      '<p class="m small">Noch kein Zugang? Den Zugang richtet ClearDesk für Sie ein: ' + esc(MAIL) + '</p></div>';
+    document.getElementById('sw').onclick = function () { viewLogin(reset ? '' : 'reset'); };
+    var go = document.getElementById('go');
+    go.onclick = async function () {
+      var em = document.getElementById('em').value.trim(), er = document.getElementById('er');
+      if (!em) { er.textContent = 'Bitte E-Mail eingeben.'; return; }
+      go.disabled = true; er.textContent = '';
+      try {
+        if (reset) {
+          var r = await sb.auth.resetPasswordForEmail(em, { redirectTo: location.origin + location.pathname });
+          if (r.error) throw r.error;
+          er.style.color = '#1f6a43'; er.textContent = 'Wenn die Adresse bei uns hinterlegt ist, ist der Link unterwegs.';
+        } else {
+          var pw = document.getElementById('pw').value;
+          var r2 = await sb.auth.signInWithPassword({ email: em, password: pw });
+          if (r2.error) throw r2.error;
+        }
+      } catch (e) {
+        er.textContent = /Invalid login/i.test(e.message) ? 'E-Mail oder Passwort stimmt nicht.' : (/fetch|network/i.test(e.message) ? OFFLINE : e.message);
+      }
+      go.disabled = false;
+    };
+    [].forEach.call($app.querySelectorAll('input'), function (inp) { inp.onkeydown = function (e) { if (e.key === 'Enter') go.click(); }; });
+  }
+
+  function viewSetPassword() {
+    $app.innerHTML =
+      '<div class="login card"><h2>Passwort festlegen</h2>' +
+      '<p class="m">Mindestens 10 Zeichen. Danach melden Sie sich immer mit E-Mail und diesem Passwort an.</p>' +
+      '<label>Neues Passwort<input type="password" id="p1" autocomplete="new-password"></label>' +
+      '<label>Wiederholen<input type="password" id="p2" autocomplete="new-password"></label>' +
+      '<button class="btn" id="go">Speichern</button><p class="err" id="er" role="alert"></p></div>';
+    document.getElementById('go').onclick = async function () {
+      var a = document.getElementById('p1').value, b = document.getElementById('p2').value, er = document.getElementById('er');
+      if (a.length < 10) { er.textContent = 'Bitte mindestens 10 Zeichen.'; return; }
+      if (a !== b) { er.textContent = 'Die beiden Passwörter sind nicht gleich.'; return; }
+      var r = await sb.auth.updateUser({ password: a });
+      if (r.error) { er.textContent = r.error.message; return; }
+      linkType = null; history.replaceState(null, '', location.pathname);
+      S.note = 'Passwort gespeichert.'; load();
+    };
+  }
+
+  // ---------- Ansicht ----------
+  function render() {
+    if (!S.user) return viewLogin();
+    if (linkType) return viewSetPassword();
+    if (!S.me) { $app.innerHTML = S.banner ? '<div class="banner">' + esc(S.banner) + '</div>' : '<p class="m">Wird geladen …</p>'; return; }
+    $who.innerHTML = esc(S.me.is_admin ? 'ClearDesk (Admin)' : (S.me.firma || S.me.email)) + '<br><button id="out">Abmelden</button>';
+    document.getElementById('out').onclick = function () { sb.auth.signOut(); };
+    var tabs = S.me.is_admin
+      ? [['eingang', 'Eingang'], ['kunden', 'Kunden']]
+      : [['senden', 'Senden'], ['vorgaenge', 'Vorgänge'], ['stunden', 'Stunden']];
+    var h = (S.banner ? '<div class="banner" role="alert">' + esc(S.banner) + '</div>' : '') +
+      (S.note ? '<div class="okm" role="status" style="margin-bottom:12px">' + esc(S.note) + '</div>' : '') +
+      '<div class="tabs" role="tablist">' + tabs.map(function (t) {
+        var badge = (t[0] === 'vorgaenge' && S.items.some(function (i) { return i.status === 'frage'; })) ||
+                    (t[0] === 'eingang' && S.items.some(function (i) { return i.status === 'neu'; })) ? ' ●' : '';
+        return '<button role="tab" data-tab="' + t[0] + '" aria-selected="' + (S.tab === t[0]) + '">' + t[1] + badge + '</button>';
+      }).join('') + '</div><div id="pane"></div>';
+    $app.innerHTML = h;
+    var pane = document.getElementById('pane');
+    ({ senden: paneSenden, vorgaenge: paneVorgaenge, stunden: paneStunden, eingang: paneEingang, kunden: paneKunden })[S.tab](pane);
+  }
+
+  $app.addEventListener('click', function (e) {
+    var t = e.target.closest('[data-tab]');
+    if (t) { S.tab = t.dataset.tab; S.note = ''; render(); }
+  });
+
+  // --- Kunde: Senden
+  function paneSenden(p) {
+    p.innerHTML =
+      '<div class="card"><h3>Aufgabe an ClearDesk</h3>' +
+      '<label>Was soll erledigt werden?<textarea id="ta" maxlength="2000" placeholder="z. B. Bitte Mahnung an Kunde Müller schreiben, Rechnung 2026-041"></textarea></label>' +
+      '<button class="btn" id="sa">Aufgabe senden</button></div>' +
+      '<div class="card"><h3>Dokument schicken</h3>' +
+      '<p class="m">Dokumente werden aus Datenschutzgründen nicht in der App gespeichert. Sie tragen das Dokument hier ein und schicken es dann per E-Mail – Ihr E-Mail-Programm öffnet sich mit dem richtigen Betreff.</p>' +
+      '<label>Art<select id="dk">' + ARTEN_DOK.map(function (k) { return '<option>' + esc(k) + '</option>'; }).join('') + '</select></label>' +
+      '<label>Kurze Beschreibung<input type="text" id="dt" maxlength="300" placeholder="z. B. Rechnung Druckerei Dezember"></label>' +
+      '<button class="btn" id="sd">Weiter zur E-Mail</button></div>';
+    document.getElementById('sa').onclick = async function () {
+      var v = document.getElementById('ta').value.trim();
+      if (!v) { document.getElementById('ta').focus(); return; }
+      this.disabled = true;
+      var r = await sb.from('items').insert({ client_id: S.user.id, art: 'Aufgabe', titel: v }).select().single();
+      if (r.error) { this.disabled = false; return fail(r.error); }
+      S.note = 'Aufgabe gesendet – ClearDesk hat sie erhalten.'; load();
+    };
+    document.getElementById('sd').onclick = async function () {
+      var art = document.getElementById('dk').value, t = document.getElementById('dt').value.trim();
+      if (!t) { document.getElementById('dt').focus(); return; }
+      this.disabled = true;
+      var r = await sb.from('items').insert({ client_id: S.user.id, art: art, titel: t }).select().single();
+      if (r.error) { this.disabled = false; return fail(r.error); }
+      var subj = '[ClearDesk #' + r.data.id + '] ' + art + ': ' + t;
+      var body = 'Hallo ClearDesk,\n\nanbei: ' + t + '\n\n(Bitte Datei oder Foto anhängen.)\n';
+      S.note = 'Eingetragen als Vorgang #' + r.data.id + '. Bitte die Datei in der E-Mail anhängen und senden.';
+      location.href = 'mailto:' + MAIL + '?subject=' + encodeURIComponent(subj) + '&body=' + encodeURIComponent(body);
+      load();
+    };
+  }
+
+  function itemCard(i, admin) {
+    var kunde = admin ? (S.kunden.find(function (k) { return k.id === i.client_id; }) || {}) : null;
+    var mins = S.zeiten.filter(function (z) { return z.item_id === i.id; }).reduce(function (a, z) { return a + z.minuten; }, 0);
+    var h = '<div class="card' + (admin && i.status === 'neu' ? ' isnew' : '') + '">' +
+      '<div class="row sp"><span><span class="kind">' + esc(i.art) + '</span> <span class="m">#' + i.id + ' · ' + dt(i.created_at) + '</span>' +
+      (admin ? ' <b>' + esc(kunde.firma || kunde.email || '?') + '</b>' : '') + '</span>' +
+      '<span class="st s-' + i.status + '">' + LBL[i.status] + '</span></div>' +
+      '<div style="white-space:pre-wrap">' + esc(i.titel) + '</div>' +
+      (i.antwort ? '<div class="' + (i.status === 'ok' ? 'okm' : 'msg') + '">ClearDesk: ' + esc(i.antwort) + '</div>' : '') +
+      (i.kunde_notiz ? '<div class="cust">' + (admin ? 'Kunde' : 'Sie') + ': ' + esc(i.kunde_notiz) + '</div>' : '') +
+      (admin && mins ? '<div class="m">Diesen Monat gebucht: ' + hh(mins) + '</div>' : '');
+    if (!admin && i.status === 'frage') {
+      h += '<label>Ihre Antwort<textarea data-r="' + i.id + '" maxlength="2000"></textarea></label><button class="btn" data-ans="' + i.id + '">Antwort senden</button>';
+    }
+    if (admin && i.status !== 'ok') {
+      h += '<textarea data-t="' + i.id + '" maxlength="2000" placeholder="Text an den Kunden (für Rückfrage oder Erledigt)"></textarea>' +
+        '<div class="act">' +
+        (i.status !== 'arb' ? '<button class="btn2" data-a="arb" data-id="' + i.id + '">In Arbeit</button>' : '') +
+        '<button class="btn2" data-a="frage" data-id="' + i.id + '">Rückfrage senden</button>' +
+        '<button class="btn2" data-a="15" data-id="' + i.id + '">+15 Min.</button>' +
+        '<button class="btn2" data-a="60" data-id="' + i.id + '">+1 Std.</button>' +
+        '<button class="btn" data-a="ok" data-id="' + i.id + '">Erledigt</button></div>';
+    }
+    if (admin && i.status === 'ok') {
+      h += '<div class="act"><button class="btn2" data-a="15" data-id="' + i.id + '">+15 Min.</button><button class="btn2" data-a="arb" data-id="' + i.id + '">Wieder öffnen</button></div>';
+    }
+    return h + '</div>';
+  }
+
+  // --- Kunde: Vorgänge
+  function paneVorgaenge(p) {
+    p.innerHTML = S.items.length ? S.items.map(function (i) { return itemCard(i, false); }).join('') : '<p class="m">Noch keine Vorgänge.</p>';
+    p.onclick = async function (e) {
+      var b = e.target.closest('[data-ans]'); if (!b) return;
+      var id = +b.dataset.ans, t = p.querySelector('[data-r="' + id + '"]').value.trim();
+      if (!t) return;
+      b.disabled = true;
+      var r = await sb.rpc('kunde_antwortet', { p_item: id, p_text: t });
+      if (r.error) { b.disabled = false; return fail(r.error); }
+      S.note = 'Antwort gesendet.'; load();
+    };
+  }
+
+  // --- Kunde: Stunden
+  function paneStunden(p) {
+    var used = S.zeiten.reduce(function (a, z) { return a + z.minuten; }, 0), pak = S.me.paket_std * 60;
+    var rows = S.zeiten.map(function (z) {
+      var i = S.items.find(function (x) { return x.id === z.item_id; }) || { titel: '' };
+      var t = i.titel.length > 40 ? i.titel.slice(0, 40) + '…' : i.titel;
+      return '<tr><td>' + new Date(z.tag).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' }) + ' · ' + esc(t) + '</td><td>' + hh(z.minuten) + '</td></tr>';
+    }).join('');
+    p.innerHTML =
+      '<div class="card"><h3>Monatspaket ' + S.me.paket_std + ' Stunden · ' + esc(monthName()) + '</h3>' +
+      '<div class="big">' + hh(used) + '</div><div class="m">von ' + S.me.paket_std + ' Std. genutzt · noch ' + hh(Math.max(0, pak - used)) + '</div>' +
+      '<div class="meter"><i style="width:' + Math.min(100, pak ? used / pak * 100 : 0) + '%"></i></div>' +
+      (used > pak ? '<div class="m">Zusätzliche Stunden werden zum Paketpreis abgerechnet.</div>' : '') + '</div>' +
+      '<div class="card"><h3>Stundennachweis</h3>' + (rows ? '<table class="tbl">' + rows + '</table>' : '<p class="m">Noch keine Zeiten in diesem Monat.</p>') + '</div>';
+  }
+
+  // --- Admin: Eingang
+  function paneEingang(p) {
+    var kunden = S.kunden.filter(function (k) { return !k.is_admin; });
+    var list = S.items.filter(function (i) {
+      if (S.filter === 'offen') return i.status !== 'ok';
+      if (S.filter === 'alle') return true;
+      return i.client_id === S.filter;
+    }).sort(function (a, b) { return (a.status === 'neu' ? 0 : 1) - (b.status === 'neu' ? 0 : 1); });
+    p.innerHTML = '<div class="filt">' + [['offen', 'Offen'], ['alle', 'Alle']].concat(kunden.map(function (k) { return [k.id, k.firma || k.email]; }))
+      .map(function (f) { return '<button data-f="' + esc(f[0]) + '" aria-pressed="' + (S.filter === f[0]) + '">' + esc(f[1]) + '</button>'; }).join('') + '</div>' +
+      (list.length ? list.map(function (i) { return itemCard(i, true); }).join('') : '<p class="m">Keine Vorgänge.</p>');
+    p.onclick = async function (e) {
+      var f = e.target.closest('[data-f]');
+      if (f) { S.filter = f.dataset.f; render(); return; }
+      var b = e.target.closest('[data-a]'); if (!b) return;
+      var id = +b.dataset.id, a = b.dataset.a, i = S.items.find(function (x) { return x.id === id; });
+      var txt = (p.querySelector('[data-t="' + id + '"]') || { value: '' }).value.trim();
+      b.disabled = true;
+      var r;
+      if (a === '15' || a === '60') {
+        r = await sb.from('zeiten').insert({ item_id: id, client_id: i.client_id, minuten: +a });
+        if (!r.error && i.status === 'neu') r = await sb.from('items').update({ status: 'arb', updated_at: new Date().toISOString() }).eq('id', id);
+      } else {
+        var upd = { status: a, updated_at: new Date().toISOString() };
+        if (a === 'frage') { if (!txt) { b.disabled = false; p.querySelector('[data-t="' + id + '"]').focus(); return; } upd.antwort = txt; }
+        if (a === 'ok') upd.antwort = txt || 'Erledigt.';
+        r = await sb.from('items').update(upd).eq('id', id);
+      }
+      if (r.error) { b.disabled = false; return fail(r.error); }
+      S.note = ''; load();
+    };
+  }
+
+  // --- Admin: Kunden
+  function paneKunden(p) {
+    var used = function (id) { return S.zeiten.filter(function (z) { return z.client_id === id; }).reduce(function (a, z) { return a + z.minuten; }, 0); };
+    p.innerHTML =
+      '<div class="card"><h3>Neuen Kunden anlegen</h3><p class="m">Im Supabase-Dashboard unter <b>Authentication → Users → Invite user</b> die E-Mail des Kunden eintragen. Er bekommt einen Link und legt sein Passwort selbst fest. Danach erscheint er hier – Firma und Paket eintragen.</p></div>' +
+      S.kunden.filter(function (k) { return !k.is_admin; }).map(function (k) {
+        return '<div class="card" data-k="' + k.id + '"><div class="row sp"><b>' + esc(k.firma || '(Firma fehlt)') + '</b><span class="m">' + esc(k.email) + '</span></div>' +
+          '<div class="m">' + esc(monthName()) + ': ' + hh(used(k.id)) + ' von ' + k.paket_std + ' Std.</div>' +
+          '<label>Firma<input type="text" data-fi="firma" value="' + esc(k.firma) + '"></label>' +
+          '<div class="row"><label style="flex:1">Paket (Std./Monat)<input type="number" min="1" max="200" data-fi="paket_std" value="' + k.paket_std + '"></label>' +
+          '<label style="flex:1">Zugang<select data-fi="aktiv"><option value="true"' + (k.aktiv ? ' selected' : '') + '>aktiv</option><option value="false"' + (!k.aktiv ? ' selected' : '') + '>gesperrt</option></select></label></div>' +
+          '<button class="btn" data-save="' + k.id + '">Speichern</button></div>';
+      }).join('');
+    p.onclick = async function (e) {
+      var b = e.target.closest('[data-save]'); if (!b) return;
+      var c = b.closest('[data-k]');
+      var upd = { firma: c.querySelector('[data-fi=firma]').value.trim(), paket_std: Math.max(1, parseInt(c.querySelector('[data-fi=paket_std]').value, 10) || 10), aktiv: c.querySelector('[data-fi=aktiv]').value === 'true' };
+      b.disabled = true;
+      var r = await sb.from('profiles').update(upd).eq('id', b.dataset.save);
+      if (r.error) { b.disabled = false; return fail(r.error); }
+      S.note = 'Gespeichert.'; load();
+    };
+  }
+
+  // ---------- Start ----------
+  sb.auth.onAuthStateChange(function (ev, session) {
+    if (ev === 'PASSWORD_RECOVERY') linkType = 'recovery';
+    var u = session ? session.user : null;
+    var changed = (u && u.id) !== (S.user && S.user.id);
+    S.user = u;
+    if (!u) { S.me = null; S.items = []; S.zeiten = []; S.kunden = []; render(); return; }
+    if (changed) setTimeout(load, 0); else render();
+  });
+  sb.auth.getSession().then(function (r) { if (!r.data.session) render(); }).catch(fail);
+
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(function () {});
+})();

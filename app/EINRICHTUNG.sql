@@ -1,0 +1,119 @@
+-- ClearDesk Kunden-App: Einrichtung der Datenbank (einmal im Supabase SQL Editor ausführen)
+-- Gespeichert werden nur: Name/Firma, Paketgröße, Vorgänge (Art, Kurzbeschreibung, Status,
+-- Rückfragen/Antworten) und gebuchte Zeiten. Keine Dokumente, keine Belege.
+
+-- 1) Kundenprofile -------------------------------------------------------
+create table if not exists public.profiles (
+  id          uuid primary key references auth.users(id) on delete cascade,
+  email       text,
+  firma       text not null default '',
+  paket_std   integer not null default 10,
+  is_admin    boolean not null default false,
+  aktiv       boolean not null default true,
+  created_at  timestamptz not null default now()
+);
+
+-- Neues Konto -> automatisch ein Profil
+create or replace function public.handle_new_user()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  insert into public.profiles (id, email) values (new.id, new.email)
+  on conflict (id) do nothing;
+  return new;
+end $$;
+
+drop trigger if exists on_auth_user_created on auth.users;
+create trigger on_auth_user_created after insert on auth.users
+  for each row execute function public.handle_new_user();
+
+-- Bestehende Konten nachtragen
+insert into public.profiles (id, email)
+  select id, email from auth.users on conflict (id) do nothing;
+
+create or replace function public.is_admin()
+returns boolean language sql stable security definer set search_path = public as $$
+  select coalesce((select is_admin from public.profiles where id = auth.uid()), false)
+$$;
+
+-- 2) Vorgänge -------------------------------------------------------------
+create table if not exists public.items (
+  id          bigint generated always as identity primary key,
+  client_id   uuid not null references public.profiles(id) on delete cascade,
+  art         text not null check (art in ('Aufgabe','Beleg / Quittung','Eingangsrechnung','Behördenpost','Vertrag','Sonstiges')),
+  titel       text not null check (char_length(titel) between 1 and 2000),
+  status      text not null default 'neu' check (status in ('neu','arb','frage','ok')),
+  antwort     text not null default '',   -- Text von ClearDesk an den Kunden
+  kunde_notiz text not null default '',   -- Antwort des Kunden auf eine Rückfrage
+  created_at  timestamptz not null default now(),
+  updated_at  timestamptz not null default now()
+);
+create index if not exists items_client_idx on public.items(client_id, created_at desc);
+
+-- 3) Gebuchte Zeiten --------------------------------------------------------
+create table if not exists public.zeiten (
+  id         bigint generated always as identity primary key,
+  item_id    bigint not null references public.items(id) on delete cascade,
+  client_id  uuid not null references public.profiles(id) on delete cascade,
+  minuten    integer not null check (minuten between 1 and 600),
+  tag        date not null default current_date,
+  created_at timestamptz not null default now()
+);
+create index if not exists zeiten_client_idx on public.zeiten(client_id, tag);
+
+-- 4) Zugriffsregeln (Row Level Security) -----------------------------------
+alter table public.profiles enable row level security;
+alter table public.items    enable row level security;
+alter table public.zeiten   enable row level security;
+
+drop policy if exists "profil lesen" on public.profiles;
+create policy "profil lesen" on public.profiles for select
+  using (id = auth.uid() or public.is_admin());
+drop policy if exists "profil admin" on public.profiles;
+create policy "profil admin" on public.profiles for update
+  using (public.is_admin()) with check (public.is_admin());
+
+drop policy if exists "items lesen" on public.items;
+create policy "items lesen" on public.items for select
+  using (client_id = auth.uid() or public.is_admin());
+drop policy if exists "items anlegen" on public.items;
+create policy "items anlegen" on public.items for insert
+  with check (
+    public.is_admin() or (
+      client_id = auth.uid() and status = 'neu' and antwort = '' and kunde_notiz = ''
+      and exists (select 1 from public.profiles p where p.id = auth.uid() and p.aktiv)
+    ));
+drop policy if exists "items admin" on public.items;
+create policy "items admin" on public.items for update
+  using (public.is_admin()) with check (public.is_admin());
+drop policy if exists "items admin loeschen" on public.items;
+create policy "items admin loeschen" on public.items for delete using (public.is_admin());
+
+drop policy if exists "zeiten lesen" on public.zeiten;
+create policy "zeiten lesen" on public.zeiten for select
+  using (client_id = auth.uid() or public.is_admin());
+drop policy if exists "zeiten admin" on public.zeiten;
+create policy "zeiten admin" on public.zeiten for all
+  using (public.is_admin()) with check (public.is_admin());
+
+-- Kunde darf auf eine Rückfrage antworten (nur dieses eine Feld, nur eigene Vorgänge)
+create or replace function public.kunde_antwortet(p_item bigint, p_text text)
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  if char_length(coalesce(p_text,'')) not between 1 and 2000 then
+    raise exception 'Text fehlt oder ist zu lang';
+  end if;
+  update public.items
+     set kunde_notiz = p_text, status = 'arb', updated_at = now()
+   where id = p_item and client_id = auth.uid() and status = 'frage';
+  if not found then raise exception 'Vorgang nicht gefunden'; end if;
+end $$;
+revoke all on function public.kunde_antwortet(bigint, text) from public, anon;
+grant execute on function public.kunde_antwortet(bigint, text) to authenticated;
+
+-- 5) Kleine Abfrage, die das Projekt wach hält (liest keine Kundendaten) ----
+create or replace function public.ping()
+returns text language sql stable as $$ select 'ok'::text $$;
+grant execute on function public.ping() to anon, authenticated;
+
+-- 6) Dich selbst zum Admin machen: E-Mail unten anpassen, dann diese Zeile ausführen
+-- update public.profiles set is_admin = true, firma = 'ClearDesk' where email = 'DEINE-EMAIL@BEISPIEL.DE';
