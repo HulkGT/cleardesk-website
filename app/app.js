@@ -407,9 +407,18 @@
             '<label style="flex:1">Paketpreis €/Monat netto<input type="number" min="0" step="0.01" data-fi="monatspreis" value="' + monatspreis(k) + '"></label>' +
             '<label style="flex:1">Stundensatz € (nach Aufwand)<input type="number" min="0" step="0.01" data-fi="stundensatz" value="' + satz(k) + '"></label></div><div class="row">' +
             '<label style="flex:1">Zugang zur App<select data-fi="aktiv"><option value="true"' + (k.aktiv ? ' selected' : '') + '>aktiv</option><option value="false"' + (!k.aktiv ? ' selected' : '') + '>gesperrt</option></select></label></div>' +
-            '<button class="btn" data-save="' + k.id + '">Änderungen speichern</button></div></details></div></details>';
+            '<label class="hidden" data-abs-wrap style="display:flex;gap:8px;align-items:flex-start;color:var(--ink)"><input type="checkbox" data-abs style="width:22px;height:22px;margin-top:2px">' +
+            '<span>Vertrag beendet – Auftragshistorie als PDF an ' + esc(k.email) + ' senden (Kopie an ClearDesk)</span></label>' +
+            '<button class="btn" data-save="' + k.id + '">Änderungen speichern</button><p class="err" data-kerr role="alert"></p></div></details></div></details>';
         }).join('');
       })();
+    p.onchange = function (e) {
+      if (e.target.matches('[data-fi=aktiv]')) {
+        var w = e.target.closest('[data-k]').querySelector('[data-abs-wrap]');
+        w.classList.toggle('hidden', e.target.value !== 'false');
+        if (e.target.value !== 'false') w.querySelector('[data-abs]').checked = false;
+      }
+    };
     p.onclick = async function (e) {
       if (e.target.id === 'ninv') {
         var nb = e.target, nerr = document.getElementById('nerr'), em = document.getElementById('ne').value.trim();
@@ -435,9 +444,19 @@
       var c = b.closest('[data-k]');
       var upd = { firma: c.querySelector('[data-fi=firma]').value.trim(), paket_std: Math.max(1, parseInt(c.querySelector('[data-fi=paket_std]').value, 10) || 10), aktiv: c.querySelector('[data-fi=aktiv]').value === 'true', vertrag: c.querySelector('[data-fi=vertrag]').value, projekt_name: c.querySelector('[data-fi=projekt_name]').value.trim(),
         monatspreis: parseFloat(c.querySelector('[data-fi=monatspreis]').value) || null, stundensatz: parseFloat(c.querySelector('[data-fi=stundensatz]').value) || null };
-      b.disabled = true;
+      var abs = c.querySelector('[data-abs]').checked, kerr = c.querySelector('[data-kerr]');
+      b.disabled = true; kerr.textContent = '';
+      if (abs) { upd.aktiv = true; b.textContent = 'PDF wird erstellt und gesendet …'; }
       var r = await sb.from('profiles').update(upd).eq('id', b.dataset.save);
       if (r.error) { b.disabled = false; return fail(r.error); }
+      if (abs) {
+        try {
+          var ra = await sb.functions.invoke('abschluss', { body: { client_id: b.dataset.save } });
+          var msg = ra.error ? ((ra.error.context && ra.error.context.json ? (await ra.error.context.json()).error : '') || ra.error.message) : (ra.data && ra.data.error);
+          if (msg) throw new Error(msg);
+        } catch (x) { b.disabled = false; b.textContent = 'Änderungen speichern'; kerr.textContent = 'Fehler: ' + x.message + ' – Zugang ist noch aktiv.'; return; }
+        S.note = 'Auftragshistorie verschickt und Zugang gesperrt.'; S.openK = null; load(); return;
+      }
       S.note = 'Gespeichert.'; load();
     };
   }
