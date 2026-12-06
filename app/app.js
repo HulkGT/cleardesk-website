@@ -371,7 +371,8 @@
         var ks = S.kunden.filter(function (k) { return !k.is_admin; });
         if (!ks.length) return '<h2 style="margin:18px 0 10px">Aktuelle Kunden</h2><p class="m">Noch keine Kunden.</p>';
         var VT = { monat: 'Monatspaket', aufwand: 'Nach Aufwand', projekt: 'Einzelauftrag' };
-        return '<h2 style="margin:18px 0 10px">Aktuelle Kunden (' + ks.length + ')</h2>' + ks.map(function (k) {
+        ks.sort(function (a, b) { return (b.aktiv - a.aktiv) || String(a.firma).localeCompare(String(b.firma), 'de'); });
+        return '<h2 style="margin:18px 0 10px">Aktuelle Kunden (' + ks.filter(function (k) { return k.aktiv; }).length + ')</h2>' + ks.map(function (k) {
           var v = k.vertrag || 'monat', ko = konto(k, 0);
           var mine = S.items.filter(function (i) { return i.client_id === k.id; });
           var offen = mine.filter(function (i) { return i.status !== 'ok'; }).length;
@@ -382,10 +383,13 @@
           var fpRows = fps.length ? fps.map(function (i) {
             return '<tr><td>' + dt(i.created_at) + ' · ' + esc(i.fp_leistung || i.titel) + ' <span class="st s-' + i.status + '">' + LBL[i.status] + '</span></td><td>' + (i.fp_betrag != null ? eur(i.fp_betrag) : '–') + '</td></tr>'; }).join('') +
             '<tr><td><b>Summe Festpreise</b> (netto)</td><td><b>' + eur(fps.reduce(function (a, i) { return a + (+i.fp_betrag || 0); }, 0)) + '</b></td></tr>' : '';
-          return '<div class="card" data-k="' + k.id + '">' +
-            '<div class="row sp"><h3>' + esc(k.firma || '(Firma fehlt)') + '</h3>' + (k.aktiv ? '' : '<span class="st s-frage">gesperrt</span>') + '</div>' +
+          return '<details class="card kc" data-k="' + k.id + '"' + (S.openK === k.id ? ' open' : '') + '><summary style="cursor:pointer;list-style:none">' +
+            '<div class="row sp"><h3>' + esc(k.firma || '(Firma fehlt)') + '</h3><span class="m">▾</span></div>' +
+            '<div class="row"><span class="kind">' + esc(vtxt) + '</span>' + (k.aktiv ? '' : '<span class="st s-frage">gesperrt</span>') +
+            '<span class="m">' + hh(ko.used) + (v === 'monat' ? ' / ' + hh(ko.pak + ko.carry) : '') + ' · ' + offen + ' offen</span></div></summary>' +
+            '<div style="display:grid;gap:10px;margin-top:10px">' +
             '<div class="m">' + esc(k.email) + ' · Kunde seit ' + dt(k.created_at) + '</div>' +
-            '<div class="row"><span class="kind">' + esc(vtxt) + '</span><span class="m">' + mine.length + ' Vorgänge, davon ' + offen + ' offen</span></div>' +
+            '<div class="m">' + mine.length + ' Vorgänge, davon ' + offen + ' offen</div>' +
             '<div><b>Stunden</b><table class="tbl">' + monate + '</table></div>' +
             '<div><b>Gebuchte Festpreis-Leistungen</b>' + (fpRows ? '<table class="tbl">' + fpRows + '</table>' : '<p class="m">Keine.</p>') + '</div>' +
             abrHtml(k, 0).replace('<div class="card">', '<div>').replace('<h3>', '<b>').replace('</h3>', '</b>') +
@@ -398,7 +402,7 @@
             '<label style="flex:1">Paketpreis €/Monat netto<input type="number" min="0" step="0.01" data-fi="monatspreis" value="' + monatspreis(k) + '"></label>' +
             '<label style="flex:1">Stundensatz € (nach Aufwand)<input type="number" min="0" step="0.01" data-fi="stundensatz" value="' + satz(k) + '"></label></div><div class="row">' +
             '<label style="flex:1">Zugang zur App<select data-fi="aktiv"><option value="true"' + (k.aktiv ? ' selected' : '') + '>aktiv</option><option value="false"' + (!k.aktiv ? ' selected' : '') + '>gesperrt</option></select></label></div>' +
-            '<button class="btn" data-save="' + k.id + '">Änderungen speichern</button></div></details></div>';
+            '<button class="btn" data-save="' + k.id + '">Änderungen speichern</button></div></details></div></details>';
         }).join('');
       })();
     p.onclick = async function (e) {
@@ -418,6 +422,8 @@
         }
         S.note = 'Einladung an ' + em + ' gesendet.'; load(); return;
       }
+      var kc = e.target.closest('summary') && e.target.closest('details.kc');
+      if (kc) S.openK = kc.open ? null : kc.dataset.k;
       var sh = e.target.closest('[data-show]');
       if (sh) { S.filter = sh.dataset.show; S.tab = 'eingang'; render(); window.scrollTo(0, 0); return; }
       var b = e.target.closest('[data-save]'); if (!b) return;
