@@ -313,7 +313,14 @@
   function paneKunden(p) {
 
     p.innerHTML =
-      '<div class="card"><h3>Neuen Kunden anlegen</h3><p class="m">Im Supabase-Dashboard unter <b>Authentication → Users → Invite user</b> die E-Mail des Kunden eintragen. Er bekommt einen Link und legt sein Passwort selbst fest. Danach erscheint er hier – Firma und Paket eintragen.</p></div>' +
+      '<div class="card"><h3>Neuen Kunden einladen</h3>' +
+      '<p class="m">Der Kunde bekommt eine E-Mail mit Link und legt sein Passwort selbst fest.</p>' +
+      '<label>E-Mail des Kunden<input type="email" id="ne" maxlength="200"></label>' +
+      '<label>Firma<input type="text" id="nf" maxlength="120"></label>' +
+      '<label>Vertrag<select id="nv"><option value="monat">Monatspaket</option><option value="aufwand">Nach Aufwand (ohne Paket)</option><option value="projekt">Einzelauftrag / Festpreis</option></select></label>' +
+      '<div class="row"><label style="flex:1">Paket-Stunden<input type="number" id="np" min="1" max="200" value="10"></label>' +
+      '<label style="flex:2">Name des Auftrags (bei Einzelauftrag)<input type="text" id="nn" maxlength="120"></label></div>' +
+      '<button class="btn" id="ninv">Einladung senden</button><p class="err" id="nerr" role="alert"></p></div>' +
       S.kunden.filter(function (k) { return !k.is_admin; }).map(function (k) {
         return '<div class="card" data-k="' + k.id + '"><div class="row sp"><b>' + esc(k.firma || '(Firma fehlt)') + '</b><span class="m">' + esc(k.email) + '</span></div>' +
           (function () { var ko = konto(k, 0), kv = konto(k, -1); return '<div class="m">' + esc(monthName(0)) + ': ' + hh(ko.used) +
@@ -327,6 +334,22 @@
           '<button class="btn" data-save="' + k.id + '">Speichern</button></div>';
       }).join('');
     p.onclick = async function (e) {
+      if (e.target.id === 'ninv') {
+        var nb = e.target, nerr = document.getElementById('nerr'), em = document.getElementById('ne').value.trim();
+        if (!em) { document.getElementById('ne').focus(); return; }
+        nb.disabled = true; nerr.textContent = '';
+        try {
+          var ri = await sb.functions.invoke('kunde-einladen', { body: { email: em, firma: document.getElementById('nf').value, vertrag: document.getElementById('nv').value,
+            paket_std: document.getElementById('np').value, projekt_name: document.getElementById('nn').value } });
+          var msg = ri.error ? ((ri.error.context && ri.error.context.json ? (await ri.error.context.json()).error : '') || ri.error.message) : (ri.data && ri.data.error);
+          if (msg) throw new Error(msg);
+        } catch (x) {
+          nb.disabled = false;
+          nerr.textContent = /Failed to send|not found|404|FunctionsFetchError|FunctionsRelayError/i.test(x.message) ? 'Die Einladungs-Funktion ist in Supabase noch nicht eingerichtet.' : x.message;
+          return;
+        }
+        S.note = 'Einladung an ' + em + ' gesendet.'; load(); return;
+      }
       var b = e.target.closest('[data-save]'); if (!b) return;
       var c = b.closest('[data-k]');
       var upd = { firma: c.querySelector('[data-fi=firma]').value.trim(), paket_std: Math.max(1, parseInt(c.querySelector('[data-fi=paket_std]').value, 10) || 10), aktiv: c.querySelector('[data-fi=aktiv]').value === 'true', vertrag: c.querySelector('[data-fi=vertrag]').value, projekt_name: c.querySelector('[data-fi=projekt_name]').value.trim() };
