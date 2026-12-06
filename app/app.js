@@ -18,8 +18,21 @@
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function hh(min) { return (Math.round(min / 60 * 100) / 100).toLocaleString('de-DE') + ' Std.'; }
   function dt(s) { var d = new Date(s); return d.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' }); }
-  function monthStart() { var d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1).toISOString().slice(0, 10); }
-  function monthName() { return new Date().toLocaleDateString('de-DE', { month: 'long', year: 'numeric' }); }
+  function ymd(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+  function mStart(off) { var d = new Date(); return new Date(d.getFullYear(), d.getMonth() + (off || 0), 1); }
+  function inMonth(tag, off) { return tag >= ymd(mStart(off)) && tag < ymd(mStart((off || 0) + 1)); }
+  function monthName(off) { return mStart(off).toLocaleDateString('de-DE', { month: 'long', year: 'numeric' }); }
+  function isFest(itemId) { var i = S.items.find(function (x) { return x.id === itemId; }); return !!(i && i.festpreis); }
+  // Stundenkonto eines Kunden für Monat "off" (0 = aktuell, -1 = Vormonat ...)
+  function konto(k, off) {
+    var z = S.zeiten.filter(function (x) { return x.client_id === k.id; });
+    var sum = function (o, fest) { return z.filter(function (x) { return inMonth(x.tag, o) && isFest(x.item_id) === fest; }).reduce(function (a, x) { return a + x.minuten; }, 0); };
+    var pak = (k.paket_std || 0) * 60, carry = 0;
+    // Übertrag: ungenutzte Paketstunden NUR aus dem direkten Vormonat, höchstens ein Paket
+    if ((k.vertrag || 'monat') === 'monat' && new Date(k.created_at) < mStart(off)) carry = Math.max(0, Math.min(pak, pak - sum(off - 1, false)));
+    return { pak: pak, carry: carry, used: sum(off, false), fest: sum(off, true),
+      eintraege: z.filter(function (x) { return inMonth(x.tag, off); }) };
+  }
 
   if (!window.supabase || !CFG.url || CFG.url === 'EINTRAGEN') {
     $app.innerHTML = '<div class="banner">' + (window.supabase ? 'Die App ist noch nicht eingerichtet.' : esc(OFFLINE)) + '</div>';
@@ -27,7 +40,7 @@
   }
 
   var sb = window.supabase.createClient(CFG.url, CFG.key, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } });
-  var S = { user: null, me: null, tab: 'senden', items: [], zeiten: [], kunden: [], filter: 'offen', note: '', banner: '' };
+  var S = { user: null, me: null, tab: 'senden', items: [], zeiten: [], kunden: [], filter: 'offen', note: '', banner: '', off: 0 };
 
   function fail(e) {
     console.error(e);
@@ -47,7 +60,7 @@
       var it = await sb.from('items').select('*').order('created_at', { ascending: false }).limit(300);
       if (it.error) throw it.error;
       S.items = it.data;
-      var z = await sb.from('zeiten').select('*').gte('tag', monthStart()).order('tag');
+      var z = await sb.from('zeiten').select('*').gte('tag', ymd(mStart(-12))).order('tag');
       if (z.error) throw z.error;
       S.zeiten = z.data;
       if (S.me.is_admin) {
@@ -139,7 +152,7 @@
 
   $app.addEventListener('click', function (e) {
     var t = e.target.closest('[data-tab]');
-    if (t) { S.tab = t.dataset.tab; S.note = ''; render(); }
+    if (t) { S.tab = t.dataset.tab; S.note = ''; S.off = 0; render(); }
   });
 
   // --- Kunde: Senden
@@ -177,17 +190,17 @@
 
   function itemCard(i, admin) {
     var kunde = admin ? (S.kunden.find(function (k) { return k.id === i.client_id; }) || {}) : null;
-    var mins = S.zeiten.filter(function (z) { return z.item_id === i.id; }).reduce(function (a, z) { return a + z.minuten; }, 0);
+    var mins = S.zeiten.filter(function (z) { return z.item_id === i.id && inMonth(z.tag, 0); }).reduce(function (a, z) { return a + z.minuten; }, 0);
     var h = '<div class="card' + (admin && i.status === 'neu' ? ' isnew' : '') + '">' +
       '<div class="row sp"><span><span class="kind">' + esc(i.art) + '</span> <span class="m">#' + i.id + ' · ' + dt(i.created_at) + '</span>' +
       (admin ? ' <b>' + esc(kunde.firma || kunde.email || '?') + '</b>' : '') + '</span>' +
-      '<span class="st s-' + i.status + '">' + LBL[i.status] + '</span></div>' +
+      '<span>' + (i.festpreis ? '<span class="kind" style="background:#f4ead6;color:#6b4f12">Festpreis</span> ' : '') + '<span class="st s-' + i.status + '">' + LBL[i.status] + '</span></span></div>' +
       '<div style="white-space:pre-wrap">' + esc(i.titel) + '</div>' +
       (i.antwort ? '<div class="' + (i.status === 'ok' ? 'okm' : 'msg') + '">ClearDesk: ' + esc(i.antwort) + '</div>' : '') +
       (i.kunde_notiz ? '<div class="cust">' + (admin ? 'Kunde' : 'Sie') + ': ' + esc(i.kunde_notiz) + '</div>' : '') +
       (admin && mins ? '<div class="m">Diesen Monat gebucht: ' + hh(mins) + '</div>' +
-        '<div class="act">' + S.zeiten.filter(function (z) { return z.item_id === i.id; }).map(function (z) {
-          return '<button class="btn2" data-dz="' + z.id + '" title="Diese Zeit löschen">' + new Date(z.tag).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' }) + ' · ' + hh(z.minuten) + ' ✕</button>';
+        '<div class="act">' + S.zeiten.filter(function (z) { return z.item_id === i.id && inMonth(z.tag, 0); }).map(function (z) {
+          return '<button class="btn2" data-dz="' + z.id + '" title="Diese Zeit löschen">' + new Date(z.tag + 'T12:00').toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' }) + ' · ' + hh(z.minuten) + ' ✕</button>';
         }).join('') + '</div>' : '');
     if (!admin && i.status === 'frage') {
       h += '<label>Ihre Antwort<textarea data-r="' + i.id + '" maxlength="2000"></textarea></label><button class="btn" data-ans="' + i.id + '">Antwort senden</button>';
@@ -199,7 +212,8 @@
         '<button class="btn2" data-a="frage" data-id="' + i.id + '">Rückfrage senden</button>' +
         '<button class="btn2" data-a="15" data-id="' + i.id + '">+15 Min.</button>' +
         '<button class="btn2" data-a="60" data-id="' + i.id + '">+1 Std.</button>' +
-        '<button class="btn" data-a="ok" data-id="' + i.id + '">Erledigt</button></div>';
+        '<button class="btn" data-a="ok" data-id="' + i.id + '">Erledigt</button>' +
+        '<button class="btn2" data-a="fp" data-id="' + i.id + '">' + (i.festpreis ? 'Doch aufs Paket' : 'Festpreis (nicht aufs Paket)') + '</button></div>';
     }
     if (admin && i.status === 'ok') {
       h += '<div class="act"><button class="btn2" data-a="15" data-id="' + i.id + '">+15 Min.</button><button class="btn2" data-a="arb" data-id="' + i.id + '">Wieder öffnen</button></div>';
@@ -223,27 +237,33 @@
 
   // --- Kunde: Stunden
   function paneStunden(p) {
-    var used = S.zeiten.reduce(function (a, z) { return a + z.minuten; }, 0), pak = S.me.paket_std * 60;
-    var art = S.me.vertrag || 'monat';
-    var rows = S.zeiten.map(function (z) {
+    var off = S.off, k = konto(S.me, off), art = S.me.vertrag || 'monat';
+    var rows = k.eintraege.map(function (z) {
       var i = S.items.find(function (x) { return x.id === z.item_id; }) || { titel: '' };
       var t = i.titel.length > 40 ? i.titel.slice(0, 40) + '…' : i.titel;
-      return '<tr><td>' + new Date(z.tag).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' }) + ' · ' + esc(t) + '</td><td>' + hh(z.minuten) + '</td></tr>';
+      return '<tr><td>' + new Date(z.tag + 'T12:00').toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' }) + ' · ' + esc(t) +
+        (i.festpreis ? ' <span class="m">(Festpreis, nicht im Paket)</span>' : '') + '</td><td>' + hh(z.minuten) + '</td></tr>';
     }).join('');
-    var top;
+    var nav = '<div class="row sp"><button class="btn2" data-m="-1" aria-label="Vormonat">‹</button><b>' + esc(monthName(off)) + '</b>' +
+      '<button class="btn2" data-m="1" aria-label="Nächster Monat"' + (off >= 0 ? ' disabled' : '') + '>›</button></div>';
+    var top, fest = k.fest ? '<div class="m">Zusätzlich ' + hh(k.fest) + ' für Festpreis-Aufträge (nicht im Paket).</div>' : '';
     if (art === 'monat') {
-      top = '<h3>Monatspaket ' + S.me.paket_std + ' Stunden · ' + esc(monthName()) + '</h3>' +
-        '<div class="big">' + hh(used) + '</div><div class="m">von ' + S.me.paket_std + ' Std. genutzt · noch ' + hh(Math.max(0, pak - used)) + '</div>' +
-        '<div class="meter"><i style="width:' + Math.min(100, pak ? used / pak * 100 : 0) + '%"></i></div>' +
-        (used > pak ? '<div class="m">Zusätzliche Stunden werden zum Paketpreis abgerechnet.</div>' : '');
+      var ges = k.pak + k.carry;
+      top = '<h3>Monatspaket ' + S.me.paket_std + ' Stunden</h3>' +
+        (k.carry ? '<div class="m">' + hh(k.pak) + ' Paket + ' + hh(k.carry) + ' Übertrag aus ' + esc(mStart(off - 1).toLocaleDateString('de-DE', { month: 'long' })) + '</div>' : '') +
+        '<div class="big">' + hh(k.used) + '</div><div class="m">von ' + hh(ges) + ' genutzt · noch ' + hh(Math.max(0, ges - k.used)) + '</div>' +
+        '<div class="meter"><i style="width:' + Math.min(100, ges ? k.used / ges * 100 : 0) + '%"></i></div>' +
+        (k.used > ges ? '<div class="m">' + hh(k.used - ges) + ' über dem Paket – werden zum Paketpreis abgerechnet.</div>' : '') +
+        '<div class="m small">Nicht genutzte Stunden können einmalig in den Folgemonat übertragen werden.</div>' + fest;
     } else if (art === 'aufwand') {
-      top = '<h3>Abrechnung nach Aufwand · ' + esc(monthName()) + '</h3><div class="big">' + hh(used) + '</div><div class="m">in diesem Monat gearbeitet</div>';
+      top = '<h3>Abrechnung nach Aufwand</h3><div class="big">' + hh(k.used) + '</div><div class="m">in diesem Monat gearbeitet</div>' + fest;
     } else {
-      top = '<h3>Auftrag: ' + esc(S.me.projekt_name || 'Einzelauftrag') + '</h3><div class="m">Festpreis laut Angebot. Die Zeiten unten dienen nur zu Ihrer Information.</div>' +
-        '<div class="big">' + hh(used) + '</div><div class="m">in diesem Monat</div>';
+      top = '<h3>Auftrag: ' + esc(S.me.projekt_name || 'Einzelauftrag') + '</h3><div class="m">Festpreis laut Angebot. Die Zeiten dienen nur zu Ihrer Information.</div>' +
+        '<div class="big">' + hh(k.used + k.fest) + '</div><div class="m">in diesem Monat</div>';
     }
-    p.innerHTML = '<div class="card">' + top + '</div>' +
-      '<div class="card"><h3>Stundennachweis</h3>' + (rows ? '<table class="tbl">' + rows + '</table>' : '<p class="m">Noch keine Zeiten in diesem Monat.</p>') + '</div>';
+    p.innerHTML = '<div class="card">' + nav + top + '</div>' +
+      '<div class="card"><h3>Stundennachweis</h3>' + (rows ? '<table class="tbl">' + rows + '</table>' : '<p class="m">Keine Zeiten in diesem Monat.</p>') + '</div>';
+    p.onclick = function (e) { var m = e.target.closest('[data-m]'); if (!m || m.disabled) return; S.off = Math.min(0, Math.max(-12, S.off + +m.dataset.m)); render(); };
   }
 
   // --- Admin: Eingang
@@ -273,7 +293,9 @@
       var txt = (p.querySelector('[data-t="' + id + '"]') || { value: '' }).value.trim();
       b.disabled = true;
       var r;
-      if (a === '15' || a === '60') {
+      if (a === 'fp') {
+        r = await sb.from('items').update({ festpreis: !i.festpreis, updated_at: new Date().toISOString() }).eq('id', id);
+      } else if (a === '15' || a === '60') {
         r = await sb.from('zeiten').insert({ item_id: id, client_id: i.client_id, minuten: +a });
         if (!r.error && i.status === 'neu') r = await sb.from('items').update({ status: 'arb', updated_at: new Date().toISOString() }).eq('id', id);
       } else {
@@ -289,12 +311,14 @@
 
   // --- Admin: Kunden
   function paneKunden(p) {
-    var used = function (id) { return S.zeiten.filter(function (z) { return z.client_id === id; }).reduce(function (a, z) { return a + z.minuten; }, 0); };
+
     p.innerHTML =
       '<div class="card"><h3>Neuen Kunden anlegen</h3><p class="m">Im Supabase-Dashboard unter <b>Authentication → Users → Invite user</b> die E-Mail des Kunden eintragen. Er bekommt einen Link und legt sein Passwort selbst fest. Danach erscheint er hier – Firma und Paket eintragen.</p></div>' +
       S.kunden.filter(function (k) { return !k.is_admin; }).map(function (k) {
         return '<div class="card" data-k="' + k.id + '"><div class="row sp"><b>' + esc(k.firma || '(Firma fehlt)') + '</b><span class="m">' + esc(k.email) + '</span></div>' +
-          '<div class="m">' + esc(monthName()) + ': ' + hh(used(k.id)) + ((k.vertrag || 'monat') === 'monat' ? ' von ' + k.paket_std + ' Std.' : '') + '</div>' +
+          (function () { var ko = konto(k, 0), kv = konto(k, -1); return '<div class="m">' + esc(monthName(0)) + ': ' + hh(ko.used) +
+            ((k.vertrag || 'monat') === 'monat' ? ' von ' + hh(ko.pak + ko.carry) + (ko.carry ? ' (inkl. ' + hh(ko.carry) + ' Übertrag)' : '') : '') +
+            (ko.fest ? ' · Festpreis ' + hh(ko.fest) : '') + '<br>' + esc(monthName(-1)) + ': ' + hh(kv.used) + (kv.fest ? ' · Festpreis ' + hh(kv.fest) : '') + '</div>'; })() +
           '<label>Firma<input type="text" data-fi="firma" value="' + esc(k.firma) + '"></label>' +
           '<label>Vertrag<select data-fi="vertrag">' + [['monat', 'Monatspaket'], ['aufwand', 'Nach Aufwand (ohne Paket)'], ['projekt', 'Einzelauftrag / Festpreis']].map(function (o) { return '<option value="' + o[0] + '"' + ((k.vertrag || 'monat') === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></label>' +
           '<label>Name des Auftrags (nur bei Einzelauftrag)<input type="text" data-fi="projekt_name" maxlength="120" placeholder="z. B. Gründungspaket Firma in Deutschland" value="' + esc(k.projekt_name || '') + '"></label>' +

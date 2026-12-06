@@ -133,3 +133,6 @@ alter table public.profiles add column if not exists vertrag text not null defau
 alter table public.profiles add column if not exists projekt_name text not null default '';
 alter table public.profiles drop constraint if exists profiles_vertrag_check;
 alter table public.profiles add constraint profiles_vertrag_check check (vertrag in ('monat','aufwand','projekt'));
+
+-- 8) Festpreis-Aufträge (Nachtrag 06.12.2026): Zeiten dazu zählen nicht aufs Monatspaket
+alter table public.items add column if not exists festpreis boolean not null default false;
