@@ -86,6 +86,26 @@
     return;
   }
 
+  // App-Installation anbieten
+  var instEvt = null;
+  var standalone = (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
+  var isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent);
+  function instWeg() { try { return localStorage.getItem('cd-inst-weg') === '1'; } catch (e) { return false; } }
+  function instHtml() {
+    if (standalone || instWeg()) return '';
+    if (instEvt) return '<div class="inst"><span><b>ClearDesk als App installieren</b><br><span class="m small">Eigenes Symbol auf Handy oder PC, ohne Browserleiste.</span></span><span class="row"><button class="btn" data-inst="1">Installieren</button><button class="btn2" data-inst="0" aria-label="Hinweis schließen">✕</button></span></div>';
+    if (isIOS) return '<div class="inst"><span><b>Als App auf den Home-Bildschirm</b><br><span class="m small">In Safari unten auf <b>Teilen</b> ⬆ tippen, dann <b>„Zum Home-Bildschirm“</b>.</span></span><button class="btn2" data-inst="0" aria-label="Hinweis schließen">✕</button></div>';
+    return '';
+  }
+  window.addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); instEvt = e; if (S && S.authed) render(); });
+  window.addEventListener('appinstalled', function () { instEvt = null; standalone = true; render(); });
+  document.addEventListener('click', async function (e) {
+    var b = e.target.closest('[data-inst]'); if (!b) return;
+    if (b.dataset.inst === '1' && instEvt) { instEvt.prompt(); try { await instEvt.userChoice; } catch (x) {} instEvt = null; }
+    else { try { localStorage.setItem('cd-inst-weg', '1'); } catch (x) {} }
+    render();
+  });
+
   var sb = window.supabase.createClient(CFG.url, CFG.key, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } });
   var S = { user: null, me: null, tab: 'senden', items: [], zeiten: [], kunden: [], filter: 'offen', note: '', banner: '', off: 0 };
 
@@ -131,7 +151,7 @@
   function viewLogin(mode) {
     $who.innerHTML = '';
     var reset = mode === 'reset';
-    $app.innerHTML =
+    $app.innerHTML = '<div style="max-width:420px;margin:0 auto">' + instHtml() + '</div>' +
       '<div class="login card"><h2>' + (reset ? 'Passwort zurücksetzen' : 'Anmelden') + '</h2>' +
       '<p class="m">' + (reset ? 'Sie bekommen einen Link per E-Mail, mit dem Sie ein neues Passwort festlegen.' : 'Ihr Kundenbereich bei ClearDesk.') + '</p>' +
       '<label>E-Mail<input type="email" id="em" autocomplete="username" required></label>' +
@@ -192,7 +212,7 @@
     var tabs = S.me.is_admin
       ? [['eingang', 'Eingang'], ['kunden', 'Kunden']]
       : [['senden', 'Senden'], ['vorgaenge', 'Vorgänge'], ['stunden', 'Stunden']];
-    var h = (S.banner ? '<div class="banner" role="alert">' + esc(S.banner) + '</div>' : '') +
+    var h = instHtml() + (S.banner ? '<div class="banner" role="alert">' + esc(S.banner) + '</div>' : '') +
       (S.note ? '<div class="okm" role="status" style="margin-bottom:12px">' + esc(S.note) + '</div>' : '') +
       '<div class="tabs" role="tablist">' + tabs.map(function (t) {
         var badge = (t[0] === 'vorgaenge' && S.items.some(function (i) { return i.status === 'frage'; })) ||
@@ -212,10 +232,12 @@
   // --- Kunde: Senden
   function paneSenden(p) {
     p.innerHTML =
-      '<div class="card"><div class="sech">Aufgabe an ClearDesk</div>' +
+      '<p class="m" style="margin:0 0 10px">Was möchten Sie schicken?</p>' +
+      '<div class="card box-a"><div class="boxh"><span class="ico">✍</span><div><b>Aufgabe an ClearDesk</b><div class="m small">Sie beschreiben, was erledigt werden soll.</div></div></div>' +
       '<label>Was soll erledigt werden?<textarea id="ta" maxlength="2000" placeholder="z. B. Bitte Mahnung an Kunde Müller schreiben, Rechnung 2026-041"></textarea></label>' +
       '<button class="btn" id="sa">Aufgabe senden</button></div>' +
-      '<div class="card"><div class="sech">Dokument schicken</div>' +
+      '<div class="or">oder</div>' +
+      '<div class="card box-d"><div class="boxh"><span class="ico">📄</span><div><b>Dokument schicken</b><div class="m small">Beleg, Rechnung, Brief oder Vertrag per E-Mail.</div></div></div>' +
       '<p class="m">Dokumente werden aus Datenschutzgründen nicht in der App gespeichert. Sie tragen das Dokument hier ein und schicken es dann per E-Mail – Ihr E-Mail-Programm öffnet sich mit dem richtigen Betreff.</p>' +
       '<label>Art<select id="dk">' + ARTEN_DOK.map(function (k) { return '<option>' + esc(k) + '</option>'; }).join('') + '</select></label>' +
       '<label>Kurze Beschreibung<input type="text" id="dt" maxlength="300" placeholder="z. B. Rechnung Druckerei Dezember"></label>' +
@@ -245,14 +267,14 @@
   function itemCard(i, admin) {
     var kunde = admin ? (S.kunden.find(function (k) { return k.id === i.client_id; }) || {}) : null;
     var mins = S.zeiten.filter(function (z) { return z.item_id === i.id && inMonth(z.tag, 0); }).reduce(function (a, z) { return a + z.minuten; }, 0);
-    var h = '<div class="card' + (admin && i.status === 'neu' ? ' isnew' : '') + '">' +
-      '<div class="row sp"><span><span class="kind">' + esc(i.art) + '</span> <span class="m">#' + i.id + ' · ' + dt(i.created_at) + '</span>' +
-      (admin ? ' <b>' + esc(kunde.firma || kunde.email || '?') + '</b>' : '') + '</span>' +
-      '<span>' + (i.festpreis ? '<span class="kind" style="background:#f4ead6;color:#6b4f12">Festpreis</span> ' : '') + '<span class="st s-' + i.status + '">' + LBL[i.status] + '</span></span></div>' +
-      '<div style="white-space:pre-wrap;font-weight:600">' + esc(i.titel) + '</div>' +
-      (i.festpreis ? '<div class="cust" style="background:#f4ead6;color:#6b4f12">Festpreis: ' + esc(fpText(i)) + ' – nicht aus dem Monatspaket</div>' : '') +
-      (i.antwort ? '<div class="' + (i.status === 'ok' ? 'okm' : 'msg') + '">ClearDesk: ' + esc(i.antwort) + '</div>' : '') +
-      (i.kunde_notiz ? '<div class="cust">' + (admin ? 'Kunde' : 'Sie') + ': ' + esc(i.kunde_notiz) + '</div>' : '') +
+    var h = '<div class="card vg vg-' + i.status + (admin && i.status === 'neu' ? ' isnew' : '') + '">' +
+      '<div class="row sp"><span class="st s-' + i.status + '">' + LBL[i.status] + '</span><span class="m small">#' + i.id + ' · ' + dt(i.created_at) + '</span></div>' +
+      (admin ? '<div><b>' + esc(kunde.firma || kunde.email || '?') + '</b></div>' : '') +
+      '<div class="vg-t">' + esc(i.titel) + '</div>' +
+      '<div class="row"><span class="kind">' + esc(i.art) + '</span>' + (i.festpreis ? '<span class="kind" style="background:#f4ead6;color:#6b4f12">Festpreis: ' + esc(fpText(i)) + '</span>' : '') + '</div>' +
+      (i.antwort || i.kunde_notiz ? '<div class="chat">' +
+        (i.antwort ? '<div class="bub cd"><span class="small">ClearDesk</span>' + esc(i.antwort) + '</div>' : '') +
+        (i.kunde_notiz ? '<div class="bub ku"><span class="small">' + (admin ? 'Kunde' : 'Sie') + '</span>' + esc(i.kunde_notiz) + '</div>' : '') + '</div>' : '') +
       (admin && mins ? '<div class="m">Diesen Monat gebucht: <b>' + hh(mins) + '</b> – ' + (i.festpreis ? 'Festpreis, nicht aufs Paket' : (function () { var kd = V(S.kunden.find(function (x) { return x.id === i.client_id; }) || {}, 0); return (kd.vertrag || 'monat') === 'monat' ? 'zählt aufs Monatspaket' : 'nach Aufwand (kein Paket)'; })()) + '</div>' +
         '<div class="act">' + S.zeiten.filter(function (z) { return z.item_id === i.id && inMonth(z.tag, 0); }).map(function (z) {
           return '<button class="btn2" data-dz="' + z.id + '" title="Diese Zeit löschen">' + new Date(z.tag + 'T12:00').toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' }) + ' · ' + hh(z.minuten) + ' ✕</button>';
@@ -540,6 +562,7 @@
 
   // ---------- Start ----------
   sb.auth.onAuthStateChange(function (ev, session) {
+    S.authed = true;
     if (ev === 'PASSWORD_RECOVERY') linkType = 'recovery';
     var u = session ? session.user : null;
     var changed = (u && u.id) !== (S.user && S.user.id);

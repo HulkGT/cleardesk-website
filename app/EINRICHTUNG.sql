@@ -183,3 +183,25 @@ create policy "vertraege lesen" on public.vertraege for select
 drop policy if exists "vertraege admin" on public.vertraege;
 create policy "vertraege admin" on public.vertraege for all
   using (public.is_admin()) with check (public.is_admin());
+
+-- 13) Härtung (Nachtrag 06.12.2026): Kunden dürfen keine Festpreise anlegen; gesperrte Kunden nicht antworten
+drop policy if exists "items anlegen" on public.items;
+create policy "items anlegen" on public.items for insert
+  with check (
+    public.is_admin() or (
+      client_id = auth.uid() and status = 'neu' and antwort = '' and kunde_notiz = ''
+      and festpreis = false and fp_betrag is null and fp_leistung = ''
+      and public.ist_aktiv()
+    ));
+create or replace function public.kunde_antwortet(p_item bigint, p_text text)
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  if not public.ist_aktiv() then raise exception 'Zugang gesperrt'; end if;
+  if char_length(coalesce(p_text,'')) not between 1 and 2000 then
+    raise exception 'Text fehlt oder ist zu lang';
+  end if;
+  update public.items
+     set kunde_notiz = p_text, status = 'arb', updated_at = now()
+   where id = p_item and client_id = auth.uid() and status = 'frage';
+  if not found then raise exception 'Vorgang nicht gefunden'; end if;
+end $$;
