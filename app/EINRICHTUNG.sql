@@ -146,3 +146,15 @@ alter table public.items add column if not exists fp_betrag numeric(10,2);
 -- 10) Preise je Kunde (Nachtrag 06.12.2026), leer = Standard (10 Std. 420 €, 20 Std. 800 €, Stundensatz 45 €)
 alter table public.profiles add column if not exists monatspreis numeric(10,2);
 alter table public.profiles add column if not exists stundensatz numeric(10,2);
+
+-- 11) Gesperrte Kunden sehen nichts mehr (Nachtrag 06.12.2026)
+create or replace function public.ist_aktiv()
+returns boolean language sql stable security definer set search_path = public as $$
+  select coalesce((select aktiv from public.profiles where id = auth.uid()), false)
+$$;
+drop policy if exists "items lesen" on public.items;
+create policy "items lesen" on public.items for select
+  using ((client_id = auth.uid() and public.ist_aktiv()) or public.is_admin());
+drop policy if exists "zeiten lesen" on public.zeiten;
+create policy "zeiten lesen" on public.zeiten for select
+  using ((client_id = auth.uid() and public.ist_aktiv()) or public.is_admin());

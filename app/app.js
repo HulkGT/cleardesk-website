@@ -89,6 +89,11 @@
       var p = await sb.from('profiles').select('*').eq('id', S.user.id).single();
       if (p.error) throw p.error;
       S.me = p.data;
+      if (!S.me.is_admin && S.me.aktiv === false) {
+        S.me = null; await sb.auth.signOut();
+        $app.innerHTML = '<div class="login card"><h2>Zugang gesperrt</h2><p class="m">Ihr Zugang zum ClearDesk-Kundenbereich ist derzeit nicht aktiv. Bei Fragen: ' + esc(MAIL) + '</p></div>';
+        S.locked = true; return;
+      }
       var it = await sb.from('items').select('*').order('created_at', { ascending: false }).limit(300);
       if (it.error) throw it.error;
       S.items = it.data;
@@ -162,7 +167,7 @@
 
   // ---------- Ansicht ----------
   function render() {
-    if (!S.user) return viewLogin();
+    if (!S.user) { if (S.locked) { S.locked = false; return; } return viewLogin(); }
     if (linkType) return viewSetPassword();
     if (!S.me) { $app.innerHTML = S.banner ? '<div class="banner">' + esc(S.banner) + '</div>' : '<p class="m">Wird geladen …</p>'; return; }
     $who.innerHTML = esc(S.me.is_admin ? 'ClearDesk (Admin)' : (S.me.firma || S.me.email)) + '<br><button id="out">Abmelden</button>';
