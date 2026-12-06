@@ -61,6 +61,13 @@ create table if not exists public.zeiten (
 create index if not exists zeiten_client_idx on public.zeiten(client_id, tag);
 
 -- 4) Zugriffsregeln (Row Level Security) -----------------------------------
+-- Ausdrückliche Freigabe für die App (nur angemeldete Nutzer, nie anonym).
+-- Was jeder Einzelne sehen/ändern darf, regeln die Policies darunter.
+revoke all on public.profiles, public.items, public.zeiten from anon;
+grant select, update          on public.profiles to authenticated;
+grant select, insert, update, delete on public.items  to authenticated;
+grant select, insert, update, delete on public.zeiten to authenticated;
+
 alter table public.profiles enable row level security;
 alter table public.items    enable row level security;
 alter table public.zeiten   enable row level security;
