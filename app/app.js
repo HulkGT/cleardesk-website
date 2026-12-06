@@ -381,7 +381,7 @@
           if (msg) throw new Error(msg);
         } catch (x) {
           nb.disabled = false;
-          nerr.textContent = /Failed to send|not found|404|FunctionsFetchError|FunctionsRelayError/i.test(x.message) ? 'Die Einladungs-Funktion ist in Supabase noch nicht eingerichtet.' : x.message;
+          nerr.textContent = 'Fehler: ' + x.message;
           return;
         }
         S.note = 'Einladung an ' + em + ' gesendet.'; load(); return;
