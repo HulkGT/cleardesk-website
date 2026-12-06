@@ -13,13 +13,13 @@
 
   var ARTEN_DOK = ['Beleg / Quittung', 'Eingangsrechnung', 'Behördenpost', 'Vertrag', 'Sonstiges'];
   var LEISTUNGEN = [['Umstellung auf E-Rechnung', 190], ['Vorlagenpaket Geschäftspapiere', 290], ['Starterpaket „Online sichtbar“', 390], ['Logo-Gestaltung', 150], ['Gründungspaket „Firma in Deutschland starten“', 590], ['Sonstiges (eigener Preis)', 0]];
-  function eur(n) { n = Number(n); return n.toLocaleString('de-DE', { minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 }) + ' €'; }
+  function eur(n) { n = Number(n); return n.toLocaleString('de-DE', { minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 }) + '\u00a0€'; }
   function fpText(i) { return i.festpreis ? (i.fp_leistung || 'Festpreis') + (i.fp_betrag ? ' · ' + eur(i.fp_betrag) + ' zzgl. MwSt.' : '') : ''; }
   var LBL = { neu: 'Neu', arb: 'In Arbeit', frage: 'Rückfrage', ok: 'Erledigt' };
   var OFFLINE = 'Der Kundenbereich ist gerade kurz nicht erreichbar. Schicken Sie Ihre Unterlagen und Aufgaben bitte per E-Mail an ' + MAIL + ' – es geht nichts verloren.';
 
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
-  function hh(min) { return (Math.round(min / 60 * 100) / 100).toLocaleString('de-DE') + ' Std.'; }
+  function hh(min) { return (Math.round(min / 60 * 100) / 100).toLocaleString('de-DE') + '\u00a0Std.'; }
   function dt(s) { var d = new Date(s); return d.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' }); }
   function ymd(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
   function mStart(off) { var d = new Date(); return new Date(d.getFullYear(), d.getMonth() + (off || 0), 1); }
@@ -390,9 +390,9 @@
             '<div style="display:grid;gap:10px;margin-top:10px">' +
             '<div class="m">' + esc(k.email) + ' · Kunde seit ' + dt(k.created_at) + '</div>' +
             '<div class="m">' + mine.length + ' Vorgänge, davon ' + offen + ' offen</div>' +
-            '<div><b>Stunden</b><table class="tbl">' + monate + '</table></div>' +
-            '<div><b>Gebuchte Festpreis-Leistungen</b>' + (fpRows ? '<table class="tbl">' + fpRows + '</table>' : '<p class="m">Keine.</p>') + '</div>' +
-            abrHtml(k, 0).replace('<div class="card">', '<div>').replace('<h3>', '<b>').replace('</h3>', '</b>') +
+            '<div><div class="sech">Stunden</div><table class="tbl">' + monate + '</table></div>' +
+            '<div><div class="sech">Gebuchte Festpreis-Leistungen</div>' + (fpRows ? '<table class="tbl">' + fpRows + '</table>' : '<p class="m">Keine.</p>') + '</div>' +
+            abrHtml(k, 0).replace('<div class="card">', '<div>').replace('<h3>', '<div class="sech">').replace('</h3>', '</div>') +
             '<button class="btn2" data-show="' + k.id + '">Vorgänge dieses Kunden ansehen</button>' +
             '<details><summary class="m" style="cursor:pointer">Vertrag und Zugang ändern</summary><div style="display:grid;gap:10px;margin-top:10px">' +
             '<label>Firma<input type="text" data-fi="firma" value="' + esc(k.firma) + '"></label>' +

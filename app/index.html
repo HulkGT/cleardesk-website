@@ -45,7 +45,7 @@ textarea{min-height:80px;resize:vertical}
 .isnew{border-color:var(--new);box-shadow:0 0 0 2px #fbd9c4}
 .big{font:700 30px/1 system-ui;font-variant-numeric:tabular-nums;color:var(--g)}
 .meter{height:8px;border-radius:99px;background:#ece8de;overflow:hidden}.meter i{display:block;height:100%;background:var(--au)}
-.tbl{width:100%;border-collapse:collapse;font-size:14px}.tbl td{padding:7px 2px;border-bottom:1px solid var(--line);vertical-align:top}.tbl td:last-child{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.tbl{width:100%;border-collapse:collapse;font-size:14px}.tbl td{padding:7px 2px;border-bottom:1px solid var(--line);vertical-align:top}.tbl td:last-child{text-align:right;font-variant-numeric:tabular-nums}
 .banner{background:#fff1cf;color:#5c4404;border:1px solid #ecd38a;border-radius:12px;padding:12px 14px;margin-bottom:12px;font-size:15px}
 .err{color:#a3261b;font-size:14px}
 .login{max-width:420px;margin:6vh auto 0}
@@ -56,6 +56,10 @@ textarea{min-height:80px;resize:vertical}
 .hidden{display:none!important}
 .small{font-size:13px}
 details.kc>summary::-webkit-details-marker{display:none}
+details.kc[open]{border-color:#23403C;box-shadow:0 0 0 1px #23403C}
+.sech{background:#23403C;color:#fff;font-weight:700;border-radius:8px;padding:7px 12px;margin:6px 0 4px;border-left:5px solid #D9BC85}
+.tbl tr:nth-child(even) td{background:#f4f1ea}
+.tbl td{padding:8px 6px}
 </style>
 </head>
 <body>
@@ -66,7 +70,7 @@ details.kc>summary::-webkit-details-marker{display:none}
 <main id="app"><p class="m">Wird geladen …</p></main>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js"></script>
-<script src="config.js?v=12"></script>
-<script src="app.js?v=12"></script>
+<script src="config.js?v=13"></script>
+<script src="app.js?v=13"></script>
 </body>
 </html>
