@@ -158,3 +158,28 @@ create policy "items lesen" on public.items for select
 drop policy if exists "zeiten lesen" on public.zeiten;
 create policy "zeiten lesen" on public.zeiten for select
   using ((client_id = auth.uid() and public.ist_aktiv()) or public.is_admin());
+
+-- 12) Vertragsverlauf (Nachtrag 06.12.2026): jeder Vertrag gilt ab einem Monatsersten
+create table if not exists public.vertraege (
+  id           bigint generated always as identity primary key,
+  client_id    uuid not null references public.profiles(id) on delete cascade,
+  ab           date not null,
+  vertrag      text not null check (vertrag in ('monat','aufwand','projekt')),
+  paket_std    integer not null default 10,
+  monatspreis  numeric(10,2),
+  stundensatz  numeric(10,2),
+  projekt_name text not null default '',
+  created_at   timestamptz not null default now(),
+  unique (client_id, ab)
+);
+alter table public.vertraege enable row level security;
+revoke all on public.vertraege from anon;
+grant select on public.vertraege to authenticated;
+grant insert, update, delete on public.vertraege to authenticated;
+grant all on public.vertraege to service_role;
+drop policy if exists "vertraege lesen" on public.vertraege;
+create policy "vertraege lesen" on public.vertraege for select
+  using ((client_id = auth.uid() and public.ist_aktiv()) or public.is_admin());
+drop policy if exists "vertraege admin" on public.vertraege;
+create policy "vertraege admin" on public.vertraege for all
+  using (public.is_admin()) with check (public.is_admin());
