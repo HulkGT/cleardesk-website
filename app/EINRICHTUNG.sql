@@ -205,3 +205,20 @@ begin
    where id = p_item and client_id = auth.uid() and status = 'frage';
   if not found then raise exception 'Vorgang nicht gefunden'; end if;
 end $$;
+
+-- 14) Wach-halten verbessert (Nachtrag 13.12.2026) ---------------------------
+-- Der alte ping() hat keine Tabelle berührt; Supabase hat das nicht als Aktivität gezählt.
+-- Neuer ping schreibt einen Zeitstempel in eine eigene kleine Tabelle (keine Kundendaten).
+create table if not exists public.keepalive (id bigint generated always as identity primary key, at timestamptz not null default now());
+alter table public.keepalive enable row level security;
+revoke all on public.keepalive from anon, authenticated;
+drop function if exists public.ping();
+create function public.ping()
+returns text language plpgsql security definer set search_path = public as $$
+begin
+  insert into public.keepalive default values;
+  delete from public.keepalive where at < now() - interval '30 days';
+  return 'ok ' || (select count(*) from public.keepalive);
+end $$;
+revoke all on function public.ping() from public;
+grant execute on function public.ping() to anon, authenticated;
