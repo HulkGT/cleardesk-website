@@ -312,8 +312,8 @@
     var card = function (i) { return itemCard(i, false); };
     p.innerHTML = !S.items.length ? '<p class="m">Noch keine Vorgänge. Unter „Senden“ schicken Sie die erste Aufgabe.</p>' :
       (frage.length ? '<div class="sech" style="background:#1f4f82">Ihre Antwort wird benötigt (' + frage.length + ')</div>' + frage.map(card).join('') : '') +
-      '<div class="sech">In Bearbeitung (' + lauf.length + ')</div>' + (lauf.length ? lauf.map(card).join('') : '<p class="m">Nichts offen.</p>') +
-      (fertig.length ? '<details class="card"><summary style="cursor:pointer"><b>Erledigt (' + fertig.length + ')</b> <span class="m">– antippen zum Anzeigen</span></summary><div style="margin-top:10px">' + fertig.map(card).join('') + '</div></details>' : '');
+      '<div class="sech sech-lauf">In Bearbeitung (' + lauf.length + ')</div>' + (lauf.length ? lauf.map(card).join('') : '<p class="m">Nichts offen.</p>') +
+      (fertig.length ? '<details class="card erl"><summary style="cursor:pointer"><b>Erledigt (' + fertig.length + ')</b> <span class="m">– antippen zum Anzeigen</span></summary><div style="margin-top:10px">' + fertig.map(card).join('') + '</div></details>' : '');
     p.onclick = async function (e) {
       var b = e.target.closest('[data-ans]'); if (!b) return;
       var id = +b.dataset.ans, t = p.querySelector('[data-r="' + id + '"]').value.trim();
