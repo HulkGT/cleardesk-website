@@ -222,3 +222,18 @@ begin
 end $$;
 revoke all on function public.ping() from public;
 grant execute on function public.ping() to anon, authenticated;
+
+-- 15) Kunde löschen (Nachtrag 14.12.2026) ---------------------------------
+-- Nur Admins; eigener Zugang und andere Admins können nicht gelöscht werden.
+-- Löscht den Login; Profil, Vorgänge, Zeiten und Verträge fallen per "on delete cascade" mit weg.
+create or replace function public.kunde_loeschen(kunde uuid)
+returns void language plpgsql security definer set search_path = public, auth as $$
+begin
+  if not public.is_admin() then raise exception 'Nur für ClearDesk erlaubt'; end if;
+  if kunde = auth.uid() then raise exception 'Eigener Zugang kann nicht gelöscht werden'; end if;
+  if exists (select 1 from public.profiles where id = kunde and is_admin) then raise exception 'Admin-Zugänge können nicht gelöscht werden'; end if;
+  delete from auth.users where id = kunde;
+  if not found then raise exception 'Kunde nicht gefunden'; end if;
+end $$;
+revoke all on function public.kunde_loeschen(uuid) from public, anon;
+grant execute on function public.kunde_loeschen(uuid) to authenticated;

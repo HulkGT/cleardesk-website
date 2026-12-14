@@ -476,7 +476,10 @@
             '<label style="flex:1">Zugang zur App<select data-fi="aktiv"><option value="true"' + (k.aktiv ? ' selected' : '') + '>aktiv</option><option value="false"' + (!k.aktiv ? ' selected' : '') + '>gesperrt</option></select></label></div>' +
             '<label class="hidden" data-abs-wrap style="display:flex;gap:8px;align-items:flex-start;color:var(--ink)"><input type="checkbox" data-abs style="width:22px;height:22px;margin-top:2px">' +
             '<span>Vertrag beendet – Auftragshistorie als PDF an ' + esc(k.email) + ' senden (Kopie an ClearDesk)</span></label>' +
-            '<button class="btn" data-save="' + k.id + '">Firma und Zugang speichern</button><p class="err" data-kerr role="alert"></p></div></details></div></details>';
+            '<button class="btn" data-save="' + k.id + '">Firma und Zugang speichern</button><p class="err" data-kerr role="alert"></p>' +
+            '<div class="sech" style="background:#7a1f16;border-left-color:#f3c7c1">Kunde löschen</div>' +
+            '<p class="m">Löscht den Zugang und alle Daten dieses Kunden: Vorgänge, Zeiten und Verträge. Das lässt sich nicht rückgängig machen. Für ein Vertragsende besser „gesperrt“ wählen.</p>' +
+            '<button class="btn2" style="border-color:#a3261b;color:#a3261b" data-kdel="' + k.id + '">Kunde löschen</button></div></details></div></details>';
         }).join('');
       })();
     var vxShow = function (sel) { var c = sel.closest('[data-k]'); [].forEach.call(c.querySelectorAll('[data-vx]'), function (el) { el.classList.toggle('hidden', el.dataset.vx !== sel.value); }); };
@@ -491,6 +494,15 @@
       }
     };
     p.onclick = async function (e) {
+      var kd = e.target.closest('[data-kdel]');
+      if (kd) {
+        var kk = S.kunden.find(function (x) { return x.id === kd.dataset.kdel; }) || {};
+        if (kd.dataset.sure !== '1') { kd.dataset.sure = '1'; kd.textContent = 'Wirklich „' + (kk.firma || kk.email) + '“ mit allen Daten löschen? Nochmal tippen'; kd.style.background = '#a3261b'; kd.style.color = '#fff'; return; }
+        kd.disabled = true;
+        var rk = await sb.rpc('kunde_loeschen', { kunde: kd.dataset.kdel });
+        if (rk.error) { kd.disabled = false; return fail(rk.error); }
+        S.openK = null; S.note = 'Kunde „' + (kk.firma || kk.email) + '“ wurde gelöscht.'; load(); return;
+      }
       if (e.target.id === 'ninv') {
         var nb = e.target, nerr = document.getElementById('nerr'), em = document.getElementById('ne').value.trim();
         if (!em) { document.getElementById('ne').focus(); return; }
