@@ -63,3 +63,8 @@ main.legal{padding-top:64px;padding-bottom:88px}
 .ebox.app p{color:#3E4A48}
 .ebox.app .app-img{flex:0 1 380px;width:100%;max-width:380px;border-radius:10px;box-shadow:0 10px 28px rgba(0,0,0,.18)}
 .ebox.app .app-l>div{flex:none!important}
+#hrvatska .muted{color:#d3ded9}
+#hrvatska .g2{row-gap:18px;column-gap:18px}
+#hrvatska .g2>div{background:rgba(255,255,255,.07);border:1px solid rgba(217,188,133,.35);border-top:4px solid #D9BC85;border-radius:12px;padding:20px 22px}
+#hrvatska h3{color:#D9BC85;margin-top:0}
+#hrvatska .g2 .muted{color:#e6ece9}
