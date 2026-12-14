@@ -12,7 +12,7 @@
   var linkType = LINK ? LINK[1] : null;
 
   var ARTEN_DOK = ['Beleg / Quittung', 'Eingangsrechnung', 'Behördenpost', 'Vertrag', 'Sonstiges'];
-  var LEISTUNGEN = [['Umstellung auf E-Rechnung', 190], ['Vorlagenpaket Geschäftspapiere', 290], ['Starterpaket „Online sichtbar“', 390], ['Logo-Gestaltung', 150], ['Gründungspaket „Firma in Deutschland starten“', 590], ['Sonstiges (eigener Preis)', 0]];
+  var LEISTUNGEN = [['Umstellung auf E-Rechnung', 160], ['Vorlagenpaket Geschäftspapiere', 250], ['Starterpaket „Online sichtbar“', 330], ['Logo-Gestaltung', 130], ['Gründungspaket „Firma in Deutschland starten“', 500], ['Einzelnes Schreiben (bis 1 Seite)', 30], ['Excel-Liste aufräumen', 45], ['Sonstiges (eigener Preis)', 0]];
   function eur(n) { n = Number(n); return n.toLocaleString('de-DE', { minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 }) + '\u00a0€'; }
   function fpText(i) { return i.festpreis ? (i.fp_leistung || 'Festpreis') + (i.fp_betrag ? ' · ' + eur(i.fp_betrag) + ' zzgl. MwSt.' : '') : ''; }
   var LBL = { neu: 'Neu', arb: 'In Arbeit', frage: 'Rückfrage', ok: 'Erledigt' };
@@ -424,7 +424,7 @@
       '<label>E-Mail des Kunden<input type="email" id="ne" maxlength="200"></label>' +
       '<label>Firma<input type="text" id="nf" maxlength="120"></label>' +
       '<div class="sech">Laufender Vertrag</div>' +
-      '<label><select id="nv">' + [['m10', 'Monatspaket 10 Std. – 420 €/Monat'], ['m20', 'Monatspaket 20 Std. – 800 €/Monat'], ['mx', 'Monatspaket mit eigener Stundenzahl'], ['aufwand', 'Nach Aufwand – 45 €/Std.'], ['projekt', 'Kein laufender Vertrag, nur Einzelleistungen']]
+      '<label><select id="nv">' + [['m10', 'Monatspaket 10 Std. – 360 €/Monat'], ['m20', 'Monatspaket 20 Std. – 680 €/Monat'], ['mx', 'Monatspaket mit eigener Stundenzahl'], ['aufwand', 'Nach Aufwand – 38 €/Std.'], ['projekt', 'Kein laufender Vertrag, nur Einzelleistungen']]
         .map(function (o) { return '<option value="' + o[0] + '">' + o[1] + '</option>'; }).join('') + '</select></label>' +
       '<div class="row hidden" id="nmx"><label style="flex:1">Stunden/Monat<input type="number" id="np" min="1" max="200" value="15"></label><label style="flex:1">Preis €/Monat netto<input type="number" id="npr" min="0" step="0.01" value="630"></label></div>' +
       '<div class="sech">Festpreis-Leistungen dazubuchen</div>' +
@@ -462,7 +462,7 @@
             '<button class="btn2" data-show="' + k.id + '">Vorgänge dieses Kunden ansehen</button>' +
             '<details><summary class="m" style="cursor:pointer">Vertrag und Zugang ändern</summary><div style="display:grid;gap:10px;margin-top:10px">' +
             '<div class="sech">Vertrag ändern</div>' +
-            '<label>Neuer Vertrag<select data-vp>' + [['m10', 'Monatspaket 10 Std. – 420 €/Monat'], ['m20', 'Monatspaket 20 Std. – 800 €/Monat'], ['mx', 'Monatspaket mit eigener Stundenzahl'], ['aufwand', 'Nach Aufwand'], ['projekt', 'Nur Einzelleistungen']]
+            '<label>Neuer Vertrag<select data-vp>' + [['m10', 'Monatspaket 10 Std. – 360 €/Monat'], ['m20', 'Monatspaket 20 Std. – 680 €/Monat'], ['mx', 'Monatspaket mit eigener Stundenzahl'], ['aufwand', 'Nach Aufwand'], ['projekt', 'Nur Einzelleistungen']]
               .map(function (o) { var sel = (o[0] === 'm10' && v === 'monat' && kv0.paket_std === 10) || (o[0] === 'm20' && v === 'monat' && kv0.paket_std === 20) || (o[0] === 'mx' && v === 'monat' && kv0.paket_std !== 10 && kv0.paket_std !== 20) || o[0] === v;
                 return '<option value="' + o[0] + '"' + (sel ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></label>' +
             '<div class="row" data-vx="mx"><label style="flex:1">Stunden/Monat<input type="number" min="1" max="200" data-vh value="' + kv0.paket_std + '"></label><label style="flex:1">Preis €/Monat netto<input type="number" min="0" step="0.01" data-vm value="' + monatspreis(kv0) + '"></label></div>' +
@@ -516,9 +516,9 @@
         nb.disabled = true; nerr.textContent = '';
         try {
           var nv = document.getElementById('nv').value;
-          var cfg = nv === 'm10' ? { vertrag: 'monat', paket_std: 10, monatspreis: 420 } : nv === 'm20' ? { vertrag: 'monat', paket_std: 20, monatspreis: 800 } :
+          var cfg = nv === 'm10' ? { vertrag: 'monat', paket_std: 10, monatspreis: 360 } : nv === 'm20' ? { vertrag: 'monat', paket_std: 20, monatspreis: 680 } :
             nv === 'mx' ? { vertrag: 'monat', paket_std: +document.getElementById('np').value || 10, monatspreis: parseFloat(document.getElementById('npr').value) || null } :
-            nv === 'aufwand' ? { vertrag: 'aufwand', paket_std: 10, stundensatz: 45 } : { vertrag: 'projekt', paket_std: 10 };
+            nv === 'aufwand' ? { vertrag: 'aufwand', paket_std: 10, stundensatz: 38 } : { vertrag: 'projekt', paket_std: 10 };
           var fl = LEISTUNGEN.filter(function (l) { return l[1]; }).map(function (l, n) {
             return document.querySelector('[data-nl="' + n + '"]').checked ? { name: l[0], preis: parseFloat(document.querySelector('[data-nlp="' + n + '"]').value) } : null; }).filter(Boolean);
           if (cfg.vertrag === 'projekt') cfg.projekt_name = fl.map(function (x) { return x.name; }).join(', ');
@@ -548,7 +548,7 @@
       var vb = e.target.closest('[data-vsave]');
       if (vb) {
         var vc = vb.closest('[data-k]'), vp = vc.querySelector('[data-vp]').value;
-        var row = vp === 'm10' ? { vertrag: 'monat', paket_std: 10, monatspreis: 420 } : vp === 'm20' ? { vertrag: 'monat', paket_std: 20, monatspreis: 800 } :
+        var row = vp === 'm10' ? { vertrag: 'monat', paket_std: 10, monatspreis: 360 } : vp === 'm20' ? { vertrag: 'monat', paket_std: 20, monatspreis: 680 } :
           vp === 'mx' ? { vertrag: 'monat', paket_std: Math.max(1, parseInt(vc.querySelector('[data-vh]').value, 10) || 10), monatspreis: parseFloat(vc.querySelector('[data-vm]').value) || null } :
           vp === 'aufwand' ? { vertrag: 'aufwand', paket_std: 10, stundensatz: parseFloat(vc.querySelector('[data-vs]').value) || 45 } :
           { vertrag: 'projekt', paket_std: 10, projekt_name: vc.querySelector('[data-vn]').value.trim() };
