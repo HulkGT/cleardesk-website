@@ -478,8 +478,8 @@
             '<span>Vertrag beendet – Auftragshistorie als PDF an ' + esc(k.email) + ' senden (Kopie an ClearDesk)</span></label>' +
             '<button class="btn" data-save="' + k.id + '">Firma und Zugang speichern</button><p class="err" data-kerr role="alert"></p>' +
             '<div class="sech" style="background:#7a1f16;border-left-color:#f3c7c1">Kunde löschen</div>' +
-            '<p class="m">Löscht den Zugang und alle Daten dieses Kunden: Vorgänge, Zeiten und Verträge. Das lässt sich nicht rückgängig machen. Für ein Vertragsende besser „gesperrt“ wählen.</p>' +
-            '<button class="btn2" style="border-color:#a3261b;color:#a3261b" data-kdel="' + k.id + '">Kunde löschen</button></div></details></div></details>';
+            '<p class="m">Zuerst wird die komplette Auftragshistorie (Vorgänge, Stunden, Festpreise) als PDF auf diesem Gerät gespeichert. Erst danach können Sie löschen. Gelöscht werden Zugang, Vorgänge, Zeiten und Verträge – endgültig. Für ein Vertragsende besser „gesperrt“ wählen.</p>' +
+            '<button class="btn2" style="border-color:#a3261b;color:#a3261b" data-kdel="' + k.id + '">PDF sichern und Kunde löschen</button></div></details></div></details>';
         }).join('');
       })();
     var vxShow = function (sel) { var c = sel.closest('[data-k]'); [].forEach.call(c.querySelectorAll('[data-vx]'), function (el) { el.classList.toggle('hidden', el.dataset.vx !== sel.value); }); };
@@ -497,7 +497,14 @@
       var kd = e.target.closest('[data-kdel]');
       if (kd) {
         var kk = S.kunden.find(function (x) { return x.id === kd.dataset.kdel; }) || {};
-        if (kd.dataset.sure !== '1') { kd.dataset.sure = '1'; kd.textContent = 'Wirklich „' + (kk.firma || kk.email) + '“ mit allen Daten löschen? Nochmal tippen'; kd.style.background = '#a3261b'; kd.style.color = '#fff'; return; }
+        if (kd.dataset.sure !== '1') {
+          kd.disabled = true; kd.textContent = 'PDF wird erstellt …';
+          try { var pn = await sichereKunde(kk); }
+          catch (x) { kd.disabled = false; kd.textContent = 'PDF sichern und Kunde löschen'; S.note = ''; return fail(new Error('PDF konnte nicht erstellt werden: ' + x.message + ' – nichts gelöscht.')); }
+          kd.disabled = false; kd.dataset.sure = '1';
+          kd.textContent = 'PDF „' + pn + '“ gespeichert. Jetzt „' + (kk.firma || kk.email) + '“ endgültig löschen?';
+          kd.style.background = '#a3261b'; kd.style.color = '#fff'; return;
+        }
         kd.disabled = true;
         var rk = await sb.rpc('kunde_loeschen', { kunde: kd.dataset.kdel });
         if (rk.error) { kd.disabled = false; return fail(rk.error); }
@@ -570,6 +577,94 @@
       }
       S.note = 'Gespeichert.'; load();
     };
+  }
+
+  // ---------- Auftragshistorie als PDF (im Browser, vor dem Löschen) ----------
+  function ladePdfLib() {
+    if (window.PDFLib) return Promise.resolve();
+    return new Promise(function (ok, no) { var s = document.createElement('script'); s.src = 'pdf-lib.min.js?v=1.17.1'; s.onload = ok; s.onerror = function () { no(new Error('PDF-Baustein konnte nicht geladen werden')); }; document.head.appendChild(s); });
+  }
+  async function historiePdf(k, items, zeiten) {
+    await ladePdfLib();
+    var L = window.PDFLib, rgb = L.rgb;
+    var LB = { neu: 'Neu', arb: 'In Arbeit', frage: 'Rückfrage', ok: 'Erledigt' };
+    var d = function (s) { return new Date(s).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'Europe/Berlin' }); };
+    var hs = function (m) { return (Math.round((m / 60) * 100) / 100).toLocaleString('de-DE') + ' Std.'; };
+    var eu = function (n) { return n.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' €'; };
+    var clean = function (s) { return String(s == null ? '' : s).replace(/[čć]/g, 'c').replace(/[ČĆ]/g, 'C').replace(/đ/g, 'dj').replace(/Đ/g, 'Dj')
+      .replace(/[„“”]/g, '"').replace(/[‚‘’]/g, "'").replace(/[–—]/g, '-').replace(/…/g, '...').replace(/[^\x20-\x7E -ÿ€šžŠŽ\n]/g, '?'); };
+    var pdf = await L.PDFDocument.create();
+    var f = await pdf.embedFont(L.StandardFonts.Helvetica), fb = await pdf.embedFont(L.StandardFonts.HelveticaBold);
+    var green = rgb(0.137, 0.251, 0.235), gold = rgb(0.85, 0.737, 0.52), grey = rgb(0.36, 0.42, 0.4), ink = rgb(0.1, 0.14, 0.13);
+    var page = pdf.addPage([595, 842]), y = 800, M = 50, W = 495;
+    var newPage = function () { page = pdf.addPage([595, 842]); y = 800; };
+    var wrap = function (t, font, size, width) { var out = [];
+      clean(t).split('\n').forEach(function (para) { var line = '';
+        para.split(' ').forEach(function (w) { var test = line ? line + ' ' + w : w;
+          if (font.widthOfTextAtSize(test, size) > width && line) { out.push(line); line = w; } else line = test; });
+        out.push(line); });
+      return out; };
+    var text = function (t, o) { o = o || {}; var size = o.size || 10, font = o.bold ? fb : f;
+      wrap(t, font, size, W).forEach(function (l) { if (y < 60) newPage(); page.drawText(l, { x: M, y: y, size: size, font: font, color: o.color || ink }); y -= size + 4; }); };
+    var band = function (t) { if (y < 100) newPage(); y -= 8;
+      page.drawRectangle({ x: M, y: y - 6, width: W, height: 22, color: green });
+      page.drawRectangle({ x: M, y: y - 6, width: 4, height: 22, color: gold });
+      page.drawText(clean(t), { x: M + 12, y: y + 1, size: 11, font: fb, color: rgb(1, 1, 1) }); y -= 28; };
+    var row = function (l, r, bold) { var font = bold ? fb : f, lines = wrap(l, font, 10, W - 110);
+      if (y - lines.length * 14 < 60) newPage(); var top = y;
+      lines.forEach(function (ln) { page.drawText(ln, { x: M + 4, y: y, size: 10, font: font, color: ink }); y -= 14; });
+      var rw = font.widthOfTextAtSize(clean(r), 10);
+      page.drawText(clean(r), { x: M + W - 4 - rw, y: top, size: 10, font: font, color: ink });
+      page.drawLine({ start: { x: M, y: y + 9 }, end: { x: M + W, y: y + 9 }, thickness: 0.5, color: rgb(0.88, 0.86, 0.83) }); y -= 4; };
+    page.drawRectangle({ x: 0, y: 772, width: 595, height: 70, color: green });
+    page.drawText('Clear', { x: M, y: 798, size: 24, font: fb, color: rgb(1, 1, 1) });
+    page.drawText('Desk', { x: M + fb.widthOfTextAtSize('Clear', 24), y: 798, size: 24, font: fb, color: gold });
+    page.drawText('Auftragshistorie', { x: 400, y: 802, size: 14, font: fb, color: rgb(1, 1, 1) });
+    y = 745;
+    text(k.firma || k.email, { size: 14, bold: true });
+    text(k.email + ' · Kunde seit ' + d(k.created_at) + ' · erstellt am ' + d(new Date().toISOString()), { color: grey });
+    var kv = V(k, 0), vt = kv.vertrag === 'aufwand' ? 'Abrechnung nach Aufwand' : kv.vertrag === 'projekt' ? 'Einzelauftrag: ' + (kv.projekt_name || '-') : 'Monatspaket ' + kv.paket_std + ' Stunden';
+    text('Vertrag: ' + vt, { color: grey });
+    band('Vorgänge (' + items.length + ')');
+    if (!items.length) text('Keine Vorgänge.', { color: grey });
+    items.slice().sort(function (a, b) { return a.created_at.localeCompare(b.created_at); }).forEach(function (i) {
+      var mins = zeiten.filter(function (z) { return z.item_id === i.id; }).reduce(function (a, z) { return a + z.minuten; }, 0);
+      row(d(i.created_at) + ' · ' + i.art + ' · #' + i.id + '\n' + i.titel + (i.antwort ? '\nClearDesk: ' + i.antwort : '') + (i.kunde_notiz ? '\nKunde: ' + i.kunde_notiz : '') +
+        (i.festpreis ? '\nFestpreis: ' + (i.fp_leistung || '') + (i.fp_betrag != null ? ' - ' + eu(+i.fp_betrag) : '') : ''),
+        (LB[i.status] || i.status) + (mins ? ' · ' + hs(mins) : ''));
+    });
+    band('Stunden je Monat');
+    var fest = {}; items.forEach(function (i) { if (i.festpreis) fest[i.id] = 1; });
+    var bm = {}; zeiten.forEach(function (z) { var key = z.tag.slice(0, 7), e = bm[key] || (bm[key] = { p: 0, f: 0 }); if (fest[z.item_id]) e.f += z.minuten; else e.p += z.minuten; });
+    var keys = Object.keys(bm).sort();
+    if (!keys.length) text('Keine Zeiten gebucht.', { color: grey });
+    keys.forEach(function (key) { var e = bm[key], p2 = key.split('-');
+      row(new Date(+p2[0], +p2[1] - 1, 15).toLocaleDateString('de-DE', { month: 'long', year: 'numeric' }), hs(e.p) + (e.f ? ' (+ ' + hs(e.f) + ' Festpreis)' : '')); });
+    band('Stundennachweis');
+    if (!zeiten.length) text('Keine Einträge.', { color: grey });
+    zeiten.slice().sort(function (a, b) { return a.tag.localeCompare(b.tag); }).forEach(function (z) {
+      var i = items.find(function (x) { return x.id === z.item_id; });
+      row(d(z.tag + 'T12:00:00') + ' · ' + (i ? i.titel.slice(0, 90) : '#' + z.item_id) + (fest[z.item_id] ? ' (Festpreis)' : ''), hs(z.minuten)); });
+    var fps = items.filter(function (i) { return i.festpreis; });
+    band('Festpreis-Leistungen');
+    if (!fps.length) text('Keine.', { color: grey });
+    fps.forEach(function (i) { row(d(i.created_at) + ' · ' + (i.fp_leistung || i.titel) + ' (' + (LB[i.status] || i.status) + ')', i.fp_betrag != null ? eu(+i.fp_betrag) + ' netto' : '-'); });
+    if (fps.length) row('Summe Festpreise', eu(fps.reduce(function (a, i) { return a + (+i.fp_betrag || 0); }, 0)) + ' netto', true);
+    y -= 10;
+    text('Interne Sicherung vor dem Löschen des Kundenzugangs. Maßgeblich für Beträge sind die Rechnungen von ClearDesk.', { size: 9, color: grey });
+    text('ClearDesk · www.cleardesk-service.de · ' + MAIL, { size: 9, color: grey });
+    return await pdf.save();
+  }
+  async function sichereKunde(k) {
+    var ri = await sb.from('items').select('*').eq('client_id', k.id);
+    var rz = await sb.from('zeiten').select('*').eq('client_id', k.id);
+    if (ri.error || rz.error) throw new Error((ri.error || rz.error).message);
+    var bytes = await historiePdf(k, ri.data || [], rz.data || []);
+    var name = 'ClearDesk_Auftragshistorie_' + String(k.firma || k.email || 'Kunde').replace(/[^A-Za-z0-9ÄÖÜäöüß]+/g, '_') + '_' + new Date().toISOString().slice(0, 10) + '.pdf';
+    var url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
+    var a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 60000);
+    return name;
   }
 
   // ---------- Start ----------
