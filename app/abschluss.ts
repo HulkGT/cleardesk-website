@@ -23,7 +23,7 @@ const eur = (n: number) => n.toLocaleString("de-DE", { minimumFractionDigits: 2,
 const clean = (s: string) =>
   String(s ?? "").replace(/[čć]/g, "c").replace(/[ČĆ]/g, "C").replace(/đ/g, "dj").replace(/Đ/g, "Dj")
     .replace(/[„“”]/g, '"').replace(/[‚‘’]/g, "'").replace(/[–—]/g, "-").replace(/…/g, "...")
-    .replace(/[^\x20-\x7E -ÿ€šžŠŽ\n]/g, "?");
+    .replace(/[^\x20-\x7E\u00a0-\u00ff€šžŠŽ\n]/g, "?");
 
 async function makePdf(k: any, items: any[], zeiten: any[], msgs: any[]) {
   const pdf = await PDFDocument.create();
