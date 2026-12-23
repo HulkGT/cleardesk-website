@@ -11,20 +11,31 @@
   var LINK = (location.hash + location.search).match(/type=(invite|recovery)/);
   var linkType = LINK ? LINK[1] : null;
 
+  // Sprache: Kunden wählen Deutsch oder Kroatisch, der Admin-Bereich bleibt deutsch.
+  // Texte stehen deutsch im Code; T() sucht die kroatische Fassung in HR (lang-hr.js).
+  var LANG = 'de', HR = window.CD_HR || {};
+  function gemerkt() { try { return localStorage.getItem('cd-lang') || ''; } catch (e) { return ''; } }
+  function setLang(l) { LANG = l === 'hr' ? 'hr' : 'de'; document.documentElement.lang = LANG; }
+  setLang(gemerkt() || (/^(hr|bs|sr)/i.test(navigator.language || '') ? 'hr' : 'de'));
+  function T(t, v) { var r = (LANG === 'hr' && HR[t]) || t; if (v) Object.keys(v).forEach(function (k) { r = r.split('{' + k + '}').join(v[k]); }); return r; }
+  function loc() { return LANG === 'hr' ? 'hr-HR' : 'de-DE'; }
+
   var ARTEN_DOK = ['Beleg / Quittung', 'Eingangsrechnung', 'Behördenpost', 'Vertrag', 'Sonstiges'];
   var LEISTUNGEN = [['Umstellung auf E-Rechnung', 160], ['Vorlagenpaket Geschäftspapiere', 250], ['Starterpaket „Online sichtbar“', 330], ['Logo-Gestaltung', 130], ['Gründungspaket „Firma in Deutschland starten“', 500], ['Einzelnes Schreiben (bis 1 Seite)', 30], ['Excel-Liste aufräumen', 45], ['Sonstiges (eigener Preis)', 0]];
-  function eur(n) { n = Number(n); return n.toLocaleString('de-DE', { minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 }) + '\u00a0€'; }
-  function fpText(i) { return i.festpreis ? (i.fp_leistung || 'Festpreis') + (i.fp_betrag ? ' · ' + eur(i.fp_betrag) + ' zzgl. MwSt.' : '') : ''; }
+  function eur(n) { n = Number(n); return n.toLocaleString(loc(), { minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 }) + '\u00a0€'; }
+  function fpText(i) { return i.festpreis ? T(i.fp_leistung || 'Festpreis') + (i.fp_betrag ? ' · ' + eur(i.fp_betrag) + ' ' + T('zzgl. MwSt.') : '') : ''; }
   var LBL = { neu: 'Neu', arb: 'In Arbeit', frage: 'Rückfrage', ok: 'Erledigt' };
-  var OFFLINE = 'Der Kundenbereich ist gerade kurz nicht erreichbar. Schicken Sie Ihre Unterlagen und Aufgaben bitte per E-Mail an ' + MAIL + ' – es geht nichts verloren.';
+  function offline() { return T('Der Kundenbereich ist gerade kurz nicht erreichbar. Schicken Sie Ihre Unterlagen und Aufgaben bitte per E-Mail an {mail} – es geht nichts verloren.', { mail: MAIL }); }
 
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
-  function hh(min) { return (Math.round(min / 60 * 100) / 100).toLocaleString('de-DE') + '\u00a0Std.'; }
-  function dt(s) { var d = new Date(s); return d.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' }); }
+  function hh(min) { return (Math.round(min / 60 * 100) / 100).toLocaleString(loc()) + '\u00a0' + T('Std.'); }
+  function dt(s) { return new Date(s).toLocaleDateString(loc(), { day: '2-digit', month: '2-digit', year: 'numeric' }); }
+  function dtag(tag) { return dt(tag + 'T12:00'); }
+  function dkurz(tag) { return new Date(tag + 'T12:00').toLocaleDateString(loc(), { day: '2-digit', month: '2-digit' }); }
   function ymd(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
   function mStart(off) { var d = new Date(); return new Date(d.getFullYear(), d.getMonth() + (off || 0), 1); }
   function inMonth(tag, off) { return tag >= ymd(mStart(off)) && tag < ymd(mStart((off || 0) + 1)); }
-  function monthName(off) { return mStart(off).toLocaleDateString('de-DE', { month: 'long', year: 'numeric' }); }
+  function monthName(off) { return mStart(off).toLocaleDateString(loc(), { month: 'long', year: 'numeric' }); }
   function isFest(itemId) { var i = S.items.find(function (x) { return x.id === itemId; }); return !!(i && i.festpreis); }
   // Vertrag, der im Monat "off" galt (Vertragsverlauf, sonst Profil)
   function V(k, off) {
@@ -37,37 +48,37 @@
     var heute = ymd(new Date()), r = (S.vertraege || []).filter(function (x) { return x.client_id === k.id && x.ab > heute; }).sort(function (a, b) { return a.ab < b.ab ? -1 : 1; })[0];
     return r || null;
   }
-  function vText(v) { return v.vertrag === 'aufwand' ? 'Nach Aufwand (' + eur(satz(v)) + '/Std.)' : v.vertrag === 'projekt' ? 'Nur Einzelleistungen' + (v.projekt_name ? ': ' + v.projekt_name : '') : 'Monatspaket ' + v.paket_std + ' Std. (' + eur(monatspreis(v)) + '/Monat)'; }
-  function monatspreis(k) { return k.monatspreis != null ? +k.monatspreis : (k.paket_std === 10 ? 420 : k.paket_std === 20 ? 800 : k.paket_std * 42); }
-  function satz(k) { return k.stundensatz != null ? +k.stundensatz : 45; }
+  function vText(v) { return v.vertrag === 'aufwand' ? T('Nach Aufwand ({p}/Std.)', { p: eur(satz(v)) }) : v.vertrag === 'projekt' ? T('Nur Einzelleistungen') + (v.projekt_name ? ': ' + v.projekt_name : '') : T('Monatspaket {n} Std. ({p}/Monat)', { n: v.paket_std, p: eur(monatspreis(v)) }); }
+  function monatspreis(k) { return k.monatspreis != null ? +k.monatspreis : (k.paket_std === 10 ? 360 : k.paket_std === 20 ? 680 : k.paket_std * 36); }
+  function satz(k) { return k.stundensatz != null ? +k.stundensatz : 38; }
   function r2(n) { return Math.round(n * 100) / 100; }
   // Voraussichtliche Abrechnung (netto) für Monat "off"
   function abrechnung(k0, off) {
     var k = V(k0, off), v = k.vertrag || 'monat', ko = konto(k0, off), zeilen = [];
     if (v === 'monat') {
-      zeilen.push(['Monatspaket ' + k.paket_std + ' Std.', monatspreis(k)]);
+      zeilen.push([T('Monatspaket {n} Std.', { n: k.paket_std }), monatspreis(k)]);
       var ueber = Math.max(0, ko.used - ko.pak - ko.carry);
-      if (ueber) { var ps = monatspreis(k) / (k.paket_std || 1); zeilen.push(['Zusatzstunden ' + hh(ueber) + ' à ' + eur(r2(ps)), r2(ueber / 60 * ps)]); }
+      if (ueber) { var ps = monatspreis(k) / (k.paket_std || 1); zeilen.push([T('Zusatzstunden') + ' ' + hh(ueber) + ' × ' + eur(r2(ps)), r2(ueber / 60 * ps)]); }
     } else if (v === 'aufwand') {
-      if (ko.used) zeilen.push([hh(ko.used) + ' à ' + eur(satz(k)), r2(ko.used / 60 * satz(k))]);
+      if (ko.used) zeilen.push([hh(ko.used) + ' × ' + eur(satz(k)), r2(ko.used / 60 * satz(k))]);
     } else if (ko.used) {
-      zeilen.push(['Weitere Arbeiten nach Aufwand: ' + hh(ko.used) + ' à ' + eur(satz(k)), r2(ko.used / 60 * satz(k))]);
+      zeilen.push([T('Weitere Arbeiten nach Aufwand') + ': ' + hh(ko.used) + ' × ' + eur(satz(k)), r2(ko.used / 60 * satz(k))]);
     }
     S.items.filter(function (i) { return i.client_id === k.id && i.festpreis && i.fp_betrag != null && i.status === 'ok' && inMonth(ymd(new Date(i.updated_at)), off); })
-      .forEach(function (i) { zeilen.push([(i.fp_leistung || 'Festpreis') + ' (Festpreis)', +i.fp_betrag]); });
+      .forEach(function (i) { zeilen.push([T(i.fp_leistung || 'Festpreis') + ' (' + T('Festpreis') + ')', +i.fp_betrag]); });
     var offen = S.items.filter(function (i) { return i.client_id === k.id && i.festpreis && i.status !== 'ok'; });
     var netto = r2(zeilen.reduce(function (a, z) { return a + z[1]; }, 0));
     return { zeilen: zeilen, netto: netto, mwst: r2(netto * 0.19), brutto: r2(netto * 1.19), offen: offen };
   }
   function abrHtml(k, off) {
     var a = abrechnung(k, off);
-    var h = '<div class="card"><div class="sech">Voraussichtliche Rechnung · ' + esc(monthName(off)) + '</div>';
-    if (!a.zeilen.length) h += '<p class="m">Für diesen Monat fällt bisher nichts an.</p>';
+    var h = '<div class="card"><div class="sech">' + T('Voraussichtliche Rechnung') + ' · ' + esc(monthName(off)) + '</div>';
+    if (!a.zeilen.length) h += '<p class="m">' + T('Für diesen Monat fällt bisher nichts an.') + '</p>';
     else h += '<table class="tbl">' + a.zeilen.map(function (z) { return '<tr><td>' + esc(z[0]) + '</td><td>' + eur(z[1]) + '</td></tr>'; }).join('') +
-      '<tr><td>Summe netto</td><td>' + eur(a.netto) + '</td></tr><tr><td>zzgl. 19 % MwSt.</td><td>' + eur(a.mwst) + '</td></tr>' +
-      '<tr><td><b>Gesamt</b></td><td><b>' + eur(a.brutto) + '</b></td></tr></table>';
-    if (a.offen.length) h += '<p class="m">Noch in Arbeit (wird bei Abschluss berechnet): ' + a.offen.map(function (i) { return esc(i.fp_leistung || i.titel) + (i.fp_betrag != null ? ' – ' + eur(i.fp_betrag) : ''); }).join(', ') + '</p>';
-    return h + '<p class="m small">Unverbindliche Übersicht. Maßgeblich ist die Rechnung von ClearDesk.</p></div>';
+      '<tr><td>' + T('Summe netto') + '</td><td>' + eur(a.netto) + '</td></tr><tr><td>' + T('zzgl. 19 % MwSt.') + '</td><td>' + eur(a.mwst) + '</td></tr>' +
+      '<tr><td><b>' + T('Gesamt') + '</b></td><td><b>' + eur(a.brutto) + '</b></td></tr></table>';
+    if (a.offen.length) h += '<p class="m">' + T('Noch in Arbeit (wird bei Abschluss berechnet)') + ': ' + a.offen.map(function (i) { return esc(T(i.fp_leistung || i.titel)) + (i.fp_betrag != null ? ' – ' + eur(i.fp_betrag) : ''); }).join(', ') + '</p>';
+    return h + '<p class="m small">' + T('Unverbindliche Übersicht. Maßgeblich ist die Rechnung von ClearDesk.') + '</p></div>';
   }
   // Stundenkonto eines Kunden für Monat "off" (0 = aktuell, -1 = Vormonat ...)
   function konto(k0, off) {
@@ -82,7 +93,7 @@
   }
 
   if (!window.supabase || !CFG.url || CFG.url === 'EINTRAGEN') {
-    $app.innerHTML = '<div class="banner">' + (window.supabase ? 'Die App ist noch nicht eingerichtet.' : esc(OFFLINE)) + '</div>';
+    $app.innerHTML = '<div class="banner">' + (window.supabase ? T('Die App ist noch nicht eingerichtet.') : esc(offline())) + '</div>';
     return;
   }
 
@@ -93,8 +104,9 @@
   function instWeg() { try { return localStorage.getItem('cd-inst-weg') === '1'; } catch (e) { return false; } }
   function instHtml() {
     if (standalone || instWeg()) return '';
-    if (instEvt) return '<div class="inst"><span><b>ClearDesk als App installieren</b><br><span class="m small">Eigenes Symbol auf Handy oder PC, ohne Browserleiste.</span></span><span class="row"><button class="btn" data-inst="1">Installieren</button><button class="btn2" data-inst="0" aria-label="Hinweis schließen">✕</button></span></div>';
-    if (isIOS) return '<div class="inst"><span><b>Als App auf den Home-Bildschirm</b><br><span class="m small">In Safari unten auf <b>Teilen</b> ⬆ tippen, dann <b>„Zum Home-Bildschirm“</b>.</span></span><button class="btn2" data-inst="0" aria-label="Hinweis schließen">✕</button></div>';
+    var zu = '<button class="btn2" data-inst="0" aria-label="' + T('Hinweis schließen') + '">✕</button>';
+    if (instEvt) return '<div class="inst"><span><b>' + T('ClearDesk als App installieren') + '</b><br><span class="m small">' + T('Eigenes Symbol auf Handy oder PC, ohne Browserleiste.') + '</span></span><span class="row"><button class="btn" data-inst="1">' + T('Installieren') + '</button>' + zu + '</span></div>';
+    if (isIOS) return '<div class="inst"><span><b>' + T('Als App auf den Home-Bildschirm') + '</b><br><span class="m small">' + T('In Safari unten auf <b>Teilen</b> ⬆ tippen, dann <b>„Zum Home-Bildschirm“</b>.') + '</span></span>' + zu + '</div>';
     return '';
   }
   window.addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); instEvt = e; if (S && S.authed) render(); });
@@ -107,98 +119,210 @@
   });
 
   var sb = window.supabase.createClient(CFG.url, CFG.key, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } });
-  var S = { user: null, me: null, tab: 'senden', items: [], zeiten: [], kunden: [], filter: 'offen', note: '', banner: '', off: 0 };
+  var S = { user: null, me: null, tab: 'senden', items: [], zeiten: [], msgs: [], kunden: [], filter: 'offen', note: '', banner: '', off: 0, drafts: {}, mfa: false, faktoren: [], enr: null, doc: null, sig: '', last: 0 };
+
+  // Entwürfe: Getippter Text überlebt jedes Neuzeichnen (nur im Arbeitsspeicher, nie auf dem Gerät)
+  function dkey(el) {
+    if (el.type === 'password' || el.hasAttribute('data-nodraft')) return '';
+    var c = el.closest('[data-k]');
+    return (el.id || [].filter.call(el.attributes, function (a) { return a.name.indexOf('data-') === 0; }).map(function (a) { return a.name + '=' + a.value; }).join('|')) + '@' + (c ? c.dataset.k : '');
+  }
+  function merken(e) {
+    var el = e.target;
+    if (!el.matches || !el.matches('#pane input, #pane textarea, #pane select')) return;
+    var k = dkey(el); if (k) S.drafts[k] = el.type === 'checkbox' ? el.checked : el.value;
+  }
+  $app.addEventListener('input', merken); $app.addEventListener('change', merken);
+  function entwuerfeZurueck(p) {
+    // erst Auswahlfelder (schalten andere Felder um), dann Texte
+    ['select', 'input, textarea'].forEach(function (sel) {
+      [].forEach.call(p.querySelectorAll(sel), function (el) {
+        var k = dkey(el); if (!k || !(k in S.drafts)) return;
+        var v = S.drafts[k];
+        if (el.type === 'checkbox') el.checked = v; else el.value = v;
+        if (el.tagName === 'SELECT') el.dispatchEvent(new Event('change', { bubbles: true }));
+      });
+    });
+  }
+  function fertig(el) { // Entwürfe dieser Karte verwerfen (nach dem Speichern oder Senden)
+    var c = el.closest('.card'); if (!c) return;
+    [].forEach.call(c.querySelectorAll('input, textarea, select'), function (x) { delete S.drafts[dkey(x)]; });
+  }
+  function tippt() { var a = document.activeElement; return !!(a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)); }
+  function kopieren(b, text) {
+    var ok = function () { var alt = b.textContent; b.textContent = T('Kopiert ✓'); setTimeout(function () { b.textContent = alt; }, 1800); };
+    var alt = function () { var t = document.createElement('textarea'); t.value = text; t.style.position = 'fixed'; t.style.opacity = '0'; document.body.appendChild(t); t.select(); try { if (document.execCommand('copy')) ok(); } catch (e) {} t.remove(); };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(ok, alt); else alt();
+  }
+  // E-Mail-Versand anstoßen. Die Meldungen selbst legt die Datenbank an; klappt der Versand nicht, wird er später wiederholt.
+  async function melden() {
+    try {
+      var r = await sb.functions.invoke('benachrichtigen', { body: {} });
+      if (r.error && S.me && S.me.is_admin) {
+        var m = ''; try { m = (await r.error.context.json()).error; } catch (x) { m = r.error.message; }
+        S.banner = 'E-Mail-Benachrichtigung nicht verschickt: ' + m; if (!tippt()) render();
+      }
+    } catch (e) { console.error(e); }
+  }
 
   function fail(e) {
     console.error(e);
     var msg = (e && e.message) || '';
-    if (/fetch|network|Failed|503|502|504|paused/i.test(msg) || !navigator.onLine) S.banner = OFFLINE;
-    else S.banner = 'Das hat nicht geklappt: ' + msg;
+    if (/fetch|network|Failed|503|502|504|paused/i.test(msg) || !navigator.onLine) S.banner = offline();
+    else S.banner = T('Das hat nicht geklappt') + ': ' + msg;
     render();
   }
 
   // ---------- Daten ----------
-  async function load() {
-    S.banner = '';
+  // leise = im Hintergrund: zeichnet nur neu, wenn sich etwas geändert hat und niemand gerade tippt
+  async function load(leise) {
+    leise = leise === true;
+    if (!S.user || (leise && (S.mfa || linkType || tippt()))) return;
+    if (!leise) S.banner = '';
+    S.last = Date.now();
+    var uid = S.user.id, me, items, zeiten, msgs, vertraege, kunden = [];
     try {
-      var p = await sb.from('profiles').select('*').eq('id', S.user.id).single();
+      if (!leise) {
+        var al = await sb.auth.mfa.getAuthenticatorAssuranceLevel();
+        S.mfa = !al.error && al.data.nextLevel === 'aal2' && al.data.currentLevel !== 'aal2';
+        if (S.mfa) return viewCode();
+      }
+      var p = await sb.from('profiles').select('*').eq('id', uid).single();
       if (p.error) throw p.error;
-      S.me = p.data;
-      if (!S.me.is_admin && S.me.aktiv === false) {
-        S.me = null; await sb.auth.signOut();
-        $app.innerHTML = '<div class="login card"><h2>Zugang gesperrt</h2><p class="m">Ihr Zugang zum ClearDesk-Kundenbereich ist derzeit nicht aktiv. Bei Fragen: ' + esc(MAIL) + '</p></div>';
-        S.locked = true; return;
+      me = p.data;
+      if (!me.is_admin && me.aktiv === false) {
+        S.me = null; S.locked = true; await sb.auth.signOut();
+        $app.innerHTML = '<div class="login card"><h2>' + T('Zugang gesperrt') + '</h2><p class="m">' + T('Ihr Zugang zum ClearDesk-Kundenbereich ist derzeit nicht aktiv. Bei Fragen: {mail}', { mail: esc(MAIL) }) + '</p></div>';
+        return;
       }
-      var it = await sb.from('items').select('*').order('created_at', { ascending: false }).limit(300);
-      if (it.error) throw it.error;
-      S.items = it.data;
-      var z = await sb.from('zeiten').select('*').gte('tag', ymd(mStart(-12))).order('tag');
-      if (z.error) throw z.error;
-      S.zeiten = z.data;
-      var vv = await sb.from('vertraege').select('*').order('ab');
-      S.vertraege = vv.error ? [] : vv.data;
-      if (S.me.is_admin) {
-        var k = await sb.from('profiles').select('*').order('firma');
-        if (k.error) throw k.error;
-        S.kunden = k.data;
-        if (S.tab === 'senden') S.tab = 'eingang';
-      }
-    } catch (e) { return fail(e); }
+      var a = await Promise.all([
+        sb.from('items').select('*').order('created_at', { ascending: false }).limit(1000),
+        sb.from('zeiten').select('*').gte('tag', ymd(mStart(-13))).order('tag').order('id'),
+        sb.from('nachrichten').select('*').order('id', { ascending: false }).limit(1000),
+        sb.from('vertraege').select('*').order('ab'),
+        me.is_admin ? sb.from('profiles').select('*').order('firma') : { data: [] }
+      ]);
+      a.forEach(function (r) { if (r.error) throw r.error; });
+      items = a[0].data; zeiten = a[1].data; msgs = a[2].data.reverse(); vertraege = a[3].data; kunden = a[4].data;
+    } catch (e) { if (leise) return; return fail(e); }
+    if (!S.user || S.user.id !== uid) return;
+    var sig = JSON.stringify([me, items, zeiten, msgs, vertraege, kunden]);
+    if (leise && (sig === S.sig || tippt())) return;
+    var erst = !S.me;
+    S.sig = sig; S.me = me; S.items = items; S.zeiten = zeiten; S.msgs = msgs; S.vertraege = vertraege; S.kunden = kunden;
+    if (me.is_admin) {
+      setLang('de');
+      if (S.tab === 'senden') S.tab = 'eingang';
+      if (erst) { faktorenLaden(); melden(); } // liegengebliebene E-Mails nachholen
+    } else {
+      var g = gemerkt();
+      if (!g) setLang(me.sprache); else if (g !== me.sprache) { setLang(g); sb.rpc('sprache_setzen', { p_sprache: g }).then(function () {}); }
+    }
     render();
   }
+  async function faktorenLaden() {
+    var f = await sb.auth.mfa.listFactors();
+    S.faktoren = f.error ? [] : (f.data.all || []).filter(function (x) { return x.status === 'verified'; });
+    if (S.tab === 'kunden' && !tippt()) render();
+  }
+  // Beim Zurückkommen in die App und alle 2 Minuten nachsehen, ob es etwas Neues gibt
+  document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible' && Date.now() - S.last > 15000) load(true); });
+  setInterval(function () { if (document.visibilityState === 'visible') load(true); }, 120000);
+
+  function langHtml() {
+    return '<span class="lang" role="group" aria-label="Sprache / Jezik">' + [['de', 'DE', 'Deutsch'], ['hr', 'HR', 'Hrvatski']].map(function (l) {
+      return '<button data-lang="' + l[0] + '" lang="' + l[0] + '" aria-label="' + l[2] + '" aria-pressed="' + (LANG === l[0]) + '">' + l[1] + '</button>'; }).join('') + '</span>';
+  }
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest('[data-lang]'); if (!b) return;
+    try { localStorage.setItem('cd-lang', b.dataset.lang); } catch (x) {}
+    setLang(b.dataset.lang); S.note = ''; S.banner = '';
+    if (S.me) { S.me.sprache = LANG; sb.rpc('sprache_setzen', { p_sprache: LANG }).then(function () {}); }
+    render();
+  });
 
   // ---------- Anmeldung ----------
   function viewLogin(mode) {
-    $who.innerHTML = '';
+    $who.innerHTML = langHtml();
     var reset = mode === 'reset';
     $app.innerHTML = '<div style="max-width:420px;margin:0 auto">' + instHtml() + '</div>' +
-      '<div class="login card"><h2>' + (reset ? 'Passwort zurücksetzen' : 'Anmelden') + '</h2>' +
-      '<p class="m">' + (reset ? 'Sie bekommen einen Link per E-Mail, mit dem Sie ein neues Passwort festlegen.' : 'Ihr Kundenbereich bei ClearDesk.') + '</p>' +
-      '<label>E-Mail<input type="email" id="em" autocomplete="username" required></label>' +
-      (reset ? '' : '<label>Passwort<input type="password" id="pw" autocomplete="current-password" required></label>') +
-      '<button class="btn" id="go">' + (reset ? 'Link senden' : 'Anmelden') + '</button>' +
+      '<div class="login card"><h2>' + T(reset ? 'Passwort zurücksetzen' : 'Anmelden') + '</h2>' +
+      '<p class="m">' + T(reset ? 'Sie bekommen einen Link per E-Mail, mit dem Sie ein neues Passwort festlegen.' : 'Ihr Kundenbereich bei ClearDesk.') + '</p>' +
+      '<label>' + T('E-Mail') + '<input type="email" id="em" autocomplete="username" required></label>' +
+      (reset ? '' : '<label>' + T('Passwort') + '<input type="password" id="pw" autocomplete="current-password" required></label>') +
+      '<button class="btn" id="go">' + T(reset ? 'Link senden' : 'Anmelden') + '</button>' +
       '<p class="err" id="er" role="alert"></p>' +
-      '<button class="btn2" id="sw">' + (reset ? 'Zurück zur Anmeldung' : 'Passwort vergessen?') + '</button>' +
-      '<p class="m small">Noch kein Zugang? Den Zugang richtet ClearDesk für Sie ein: ' + esc(MAIL) + '</p></div>';
+      '<button class="btn2" id="sw">' + T(reset ? 'Zurück zur Anmeldung' : 'Passwort vergessen?') + '</button>' +
+      '<p class="m small">' + T('Noch kein Zugang? Den Zugang richtet ClearDesk für Sie ein: {mail}', { mail: esc(MAIL) }) + '</p></div>';
     document.getElementById('sw').onclick = function () { viewLogin(reset ? '' : 'reset'); };
     var go = document.getElementById('go');
     go.onclick = async function () {
       var em = document.getElementById('em').value.trim(), er = document.getElementById('er');
-      if (!em) { er.textContent = 'Bitte E-Mail eingeben.'; return; }
+      er.style.color = '';
+      if (!em) { er.textContent = T('Bitte E-Mail eingeben.'); return; }
       go.disabled = true; er.textContent = '';
       try {
         if (reset) {
           var r = await sb.auth.resetPasswordForEmail(em, { redirectTo: location.origin + location.pathname });
           if (r.error) throw r.error;
-          er.style.color = '#1f6a43'; er.textContent = 'Wenn die Adresse bei uns hinterlegt ist, ist der Link unterwegs.';
+          er.style.color = '#1f6a43'; er.textContent = T('Wenn die Adresse bei uns hinterlegt ist, ist der Link unterwegs.');
         } else {
           var pw = document.getElementById('pw').value;
           var r2 = await sb.auth.signInWithPassword({ email: em, password: pw });
           if (r2.error) throw r2.error;
         }
       } catch (e) {
-        er.textContent = /Invalid login/i.test(e.message) ? 'E-Mail oder Passwort stimmt nicht.' : /rate limit/i.test(e.message) ? 'Gerade wurden zu viele E-Mails verschickt. Bitte in einer Stunde noch einmal versuchen oder ' + MAIL + ' schreiben.' : (/fetch|network/i.test(e.message) ? OFFLINE : e.message);
+        er.textContent = /Invalid login/i.test(e.message) ? T('E-Mail oder Passwort stimmt nicht.') : /rate limit/i.test(e.message) ? T('Gerade wurden zu viele E-Mails verschickt. Bitte in einer Stunde noch einmal versuchen oder {mail} schreiben.', { mail: MAIL }) : (/fetch|network/i.test(e.message) ? offline() : e.message);
       }
       go.disabled = false;
     };
     [].forEach.call($app.querySelectorAll('input'), function (inp) { inp.onkeydown = function (e) { if (e.key === 'Enter') go.click(); }; });
   }
 
+  // Zwei-Faktor: Code aus der Authenticator-App abfragen
+  function viewCode() {
+    if (document.getElementById('mfc')) return; // steht schon da, Eingabe nicht löschen
+    $who.innerHTML = '<button id="out">' + T('Abmelden') + '</button>';
+    document.getElementById('out').onclick = function () { sb.auth.signOut(); };
+    $app.innerHTML = '<div class="login card"><h2>' + T('Code eingeben') + '</h2>' +
+      '<p class="m">' + T('Öffnen Sie Ihre Authenticator-App und geben Sie den 6-stelligen Code für ClearDesk ein.') + '</p>' +
+      '<label>' + T('Code') + '<input type="text" id="mfc" inputmode="numeric" autocomplete="one-time-code" maxlength="7" style="font-size:24px;letter-spacing:.2em"></label>' +
+      '<button class="btn" id="go">' + T('Weiter') + '</button><p class="err" id="er" role="alert"></p></div>';
+    var go = document.getElementById('go'), inp = document.getElementById('mfc'), er = document.getElementById('er');
+    inp.focus();
+    inp.onkeydown = function (e) { if (e.key === 'Enter') go.click(); };
+    go.onclick = async function () {
+      var c = inp.value.replace(/\D/g, '');
+      if (c.length !== 6) { er.textContent = T('Der Code hat 6 Ziffern.'); return; }
+      go.disabled = true; er.textContent = '';
+      var ok = false, msg = '';
+      try {
+        var f = await sb.auth.mfa.listFactors(); if (f.error) throw f.error;
+        var fs = (f.data.all || []).filter(function (x) { return x.status === 'verified' && x.factor_type === 'totp'; });
+        for (var n = 0; n < fs.length && !ok; n++) { var r = await sb.auth.mfa.challengeAndVerify({ factorId: fs[n].id, code: c }); ok = !r.error; if (r.error) msg = r.error.message; }
+      } catch (e) { msg = e.message; }
+      if (ok) { S.mfa = false; $app.innerHTML = '<p class="m">' + T('Wird geladen …') + '</p>'; load(); return; }
+      go.disabled = false; inp.value = ''; inp.focus();
+      er.textContent = /fetch|network/i.test(msg) ? offline() : T('Der Code stimmt nicht oder ist abgelaufen.');
+    };
+  }
+
   function viewSetPassword() {
+    $who.innerHTML = langHtml();
     $app.innerHTML =
-      '<div class="login card"><h2>Passwort festlegen</h2>' +
-      '<p class="m">Mindestens 10 Zeichen. Danach melden Sie sich immer mit E-Mail und diesem Passwort an.</p>' +
-      '<label>Neues Passwort<input type="password" id="p1" autocomplete="new-password"></label>' +
-      '<label>Wiederholen<input type="password" id="p2" autocomplete="new-password"></label>' +
-      '<button class="btn" id="go">Speichern</button><p class="err" id="er" role="alert"></p></div>';
+      '<div class="login card"><h2>' + T('Passwort festlegen') + '</h2>' +
+      '<p class="m">' + T('Mindestens 10 Zeichen. Danach melden Sie sich immer mit E-Mail und diesem Passwort an.') + '</p>' +
+      '<label>' + T('Neues Passwort') + '<input type="password" id="p1" autocomplete="new-password"></label>' +
+      '<label>' + T('Wiederholen') + '<input type="password" id="p2" autocomplete="new-password"></label>' +
+      '<button class="btn" id="go">' + T('Speichern') + '</button><p class="err" id="er" role="alert"></p></div>';
     document.getElementById('go').onclick = async function () {
       var a = document.getElementById('p1').value, b = document.getElementById('p2').value, er = document.getElementById('er');
-      if (a.length < 10) { er.textContent = 'Bitte mindestens 10 Zeichen.'; return; }
-      if (a !== b) { er.textContent = 'Die beiden Passwörter sind nicht gleich.'; return; }
+      if (a.length < 10) { er.textContent = T('Bitte mindestens 10 Zeichen.'); return; }
+      if (a !== b) { er.textContent = T('Die beiden Passwörter sind nicht gleich.'); return; }
       var r = await sb.auth.updateUser({ password: a });
       if (r.error) { er.textContent = r.error.message; return; }
       linkType = null; history.replaceState(null, '', location.pathname);
-      S.note = 'Passwort gespeichert.'; load();
+      S.note = T('Passwort gespeichert.'); load();
     };
   }
 
@@ -206,92 +330,126 @@
   function render() {
     if (!S.user) { if (S.locked) { S.locked = false; return; } return viewLogin(); }
     if (linkType) return viewSetPassword();
-    if (!S.me) { $app.innerHTML = S.banner ? '<div class="banner">' + esc(S.banner) + '</div>' : '<p class="m">Wird geladen …</p>'; return; }
-    $who.innerHTML = esc(S.me.is_admin ? 'ClearDesk (Admin)' : (S.me.firma || S.me.email)) + '<br><button id="out">Abmelden</button>';
+    if (S.mfa) return viewCode();
+    if (!S.me) { $app.innerHTML = S.banner ? '<div class="banner">' + esc(S.banner) + '</div>' : '<p class="m">' + T('Wird geladen …') + '</p>'; return; }
+    $who.innerHTML = esc(S.me.is_admin ? 'ClearDesk (Admin)' : (S.me.firma || S.me.email)) + '<br>' + (S.me.is_admin ? '' : langHtml()) +
+      '<button id="neu" aria-label="' + T('Aktualisieren') + '" title="' + T('Aktualisieren') + '">↻</button><button id="out">' + T('Abmelden') + '</button>';
     document.getElementById('out').onclick = function () { sb.auth.signOut(); };
+    document.getElementById('neu').onclick = function () { this.disabled = true; S.note = ''; load(); };
     var tabs = S.me.is_admin
       ? [['eingang', 'Eingang'], ['kunden', 'Kunden']]
-      : [['senden', 'Senden'], ['vorgaenge', 'Vorgänge'], ['stunden', 'Stunden']];
+      : [['senden', T('Senden')], ['vorgaenge', T('Vorgänge')], ['stunden', T('Stunden')]];
     var h = instHtml() + (S.banner ? '<div class="banner" role="alert">' + esc(S.banner) + '</div>' : '') +
       (S.note ? '<div class="okm" role="status" style="margin-bottom:12px">' + esc(S.note) + '</div>' : '') +
       '<div class="tabs" role="tablist">' + tabs.map(function (t) {
         var badge = (t[0] === 'vorgaenge' && S.items.some(function (i) { return i.status === 'frage'; })) ||
-                    (t[0] === 'eingang' && S.items.some(function (i) { return i.status === 'neu'; })) ? ' ●' : '';
+                    (t[0] === 'eingang' && S.items.some(function (i) { return i.status === 'neu' || i.kunde_neu; })) ? ' ●' : '';
         return '<button role="tab" data-tab="' + t[0] + '" aria-selected="' + (S.tab === t[0]) + '">' + t[1] + badge + '</button>';
       }).join('') + '</div><div id="pane"></div>';
     $app.innerHTML = h;
     var pane = document.getElementById('pane');
     ({ senden: paneSenden, vorgaenge: paneVorgaenge, stunden: paneStunden, eingang: paneEingang, kunden: paneKunden })[S.tab](pane);
+    entwuerfeZurueck(pane);
   }
 
   $app.addEventListener('click', function (e) {
     var t = e.target.closest('[data-tab]');
-    if (t) { S.tab = t.dataset.tab; S.note = ''; S.off = 0; render(); }
+    if (t) { S.tab = t.dataset.tab; S.note = ''; S.off = 0; render(); return; }
+    var d = e.target.closest('[data-doc]'); // Datei zu einem bestehenden Vorgang schicken
+    if (d) { S.doc = +d.dataset.doc; S.tab = 'senden'; S.note = ''; render(); window.scrollTo(0, 0); }
   });
 
   // --- Kunde: Senden
+  function mailDaten(i) { // Betreff immer deutsch, damit ClearDesk die E-Mail sofort zuordnen kann
+    var t = i.titel.replace(/\s+/g, ' '); if (t.length > 90) t = t.slice(0, 90) + '…';
+    var subj = '[ClearDesk #' + i.id + '] ' + i.art + ': ' + t;
+    return { subj: subj, href: 'mailto:' + MAIL + '?subject=' + encodeURIComponent(subj) + '&body=' + encodeURIComponent(T('Hallo ClearDesk,') + '\n\n' + T('anbei') + ': ' + t + '\n\n' + T('(Bitte Datei oder Foto anhängen.)') + '\n') };
+  }
+  function docHtml(i) {
+    var m = mailDaten(i);
+    return '<div class="card box-d"><div class="boxh"><span class="ico">✉</span><div><b>' + T('Jetzt die Datei per E-Mail schicken') + '</b><div class="m small">' + T('Vorgang #{id}', { id: i.id }) + ' · ' + esc(T(i.art)) + '</div></div></div>' +
+      '<a class="btn" href="' + esc(m.href) + '">' + T('E-Mail-Programm öffnen') + '</a>' +
+      '<p class="m">' + T('Es öffnet sich nichts? Dann schreiben Sie die E-Mail von Hand und hängen die Datei an:') + '</p>' +
+      '<div class="kopf"><div><span class="m small">' + T('An') + '</span><br><b>' + esc(MAIL) + '</b></div><button class="btn2" data-kopie="' + esc(MAIL) + '">' + T('Kopieren') + '</button></div>' +
+      '<div class="kopf"><div><span class="m small">' + T('Betreff') + '</span><br><b>' + esc(m.subj) + '</b></div><button class="btn2" data-kopie="' + esc(m.subj) + '">' + T('Kopieren') + '</button></div>' +
+      '<button class="btn2" id="dfertig">' + T('Fertig, Datei ist verschickt') + '</button></div>';
+  }
+  function fristFeld(id) { return '<label>' + T('Bis wann? (freiwillig)') + '<input type="date" id="' + id + '" min="' + ymd(new Date()) + '"></label>'; }
   function paneSenden(p) {
-    p.innerHTML =
-      '<p class="m" style="margin:0 0 10px">Was möchten Sie schicken?</p>' +
-      '<div class="card box-a"><div class="boxh"><span class="ico">✍</span><div><b>Aufgabe an ClearDesk</b><div class="m small">Sie beschreiben, was erledigt werden soll.</div></div></div>' +
-      '<label>Was soll erledigt werden?<textarea id="ta" maxlength="2000" placeholder="z. B. Bitte Mahnung an Kunde Müller schreiben, Rechnung 2026-041"></textarea></label>' +
-      '<button class="btn" id="sa">Aufgabe senden</button></div>' +
-      '<div class="or">oder</div>' +
-      '<div class="card box-d"><div class="boxh"><span class="ico">📄</span><div><b>Dokument schicken</b><div class="m small">Beleg, Rechnung, Brief oder Vertrag per E-Mail.</div></div></div>' +
-      '<p class="m">Dokumente werden aus Datenschutzgründen nicht in der App gespeichert. Sie tragen das Dokument hier ein und schicken es dann per E-Mail – Ihr E-Mail-Programm öffnet sich mit dem richtigen Betreff.</p>' +
-      '<label>Art<select id="dk">' + ARTEN_DOK.map(function (k) { return '<option>' + esc(k) + '</option>'; }).join('') + '</select></label>' +
-      '<label>Kurze Beschreibung<input type="text" id="dt" maxlength="300" placeholder="z. B. Rechnung Druckerei Dezember"></label>' +
-      '<button class="btn" id="sd">Weiter zur E-Mail</button></div>';
+    var di = S.doc && S.items.find(function (x) { return x.id === S.doc; });
+    p.innerHTML = (di ? docHtml(di) : '') +
+      '<p class="m" style="margin:0 0 10px">' + T('Was möchten Sie schicken?') + '</p>' +
+      '<div class="card box-a"><div class="boxh"><span class="ico">✍</span><div><b>' + T('Aufgabe an ClearDesk') + '</b><div class="m small">' + T('Sie beschreiben, was erledigt werden soll.') + '</div></div></div>' +
+      '<label>' + T('Was soll erledigt werden?') + '<textarea id="ta" maxlength="2000" placeholder="' + T('z. B. Bitte Mahnung an Kunde Müller schreiben, Rechnung 2026-041') + '"></textarea></label>' + fristFeld('tf') +
+      '<button class="btn" id="sa">' + T('Aufgabe senden') + '</button></div>' +
+      '<div class="or">' + T('oder') + '</div>' +
+      '<div class="card box-d"><div class="boxh"><span class="ico">📄</span><div><b>' + T('Dokument schicken') + '</b><div class="m small">' + T('Beleg, Rechnung, Brief oder Vertrag per E-Mail.') + '</div></div></div>' +
+      '<p class="m">' + T('Dokumente werden aus Datenschutzgründen nicht in der App gespeichert. Sie tragen das Dokument hier ein und schicken es dann per E-Mail – Ihr E-Mail-Programm öffnet sich mit dem richtigen Betreff.') + '</p>' +
+      '<label>' + T('Art') + '<select id="dk">' + ARTEN_DOK.map(function (k) { return '<option value="' + esc(k) + '">' + esc(T(k)) + '</option>'; }).join('') + '</select></label>' +
+      '<label>' + T('Kurze Beschreibung') + '<input type="text" id="dt" maxlength="300" placeholder="' + T('z. B. Rechnung Druckerei Dezember') + '"></label>' + fristFeld('df') +
+      '<p class="m small">' + T('Steht in einem Brief eine Frist? Bitte unbedingt hier eintragen.') + '</p>' +
+      '<button class="btn" id="sd">' + T('Weiter zur E-Mail') + '</button></div>';
+    p.onclick = function (e) { var b = e.target.closest('[data-kopie]'); if (b) kopieren(b, b.dataset.kopie); };
+    if (di) document.getElementById('dfertig').onclick = function () { S.doc = null; S.note = T('Danke. ClearDesk meldet sich, sobald die Datei da ist oder etwas fehlt.'); render(); window.scrollTo(0, 0); };
+    var anlegen = async function (b, feld, art, frist) {
+      var v = document.getElementById(feld).value.trim();
+      if (!v) { document.getElementById(feld).focus(); return null; }
+      b.disabled = true;
+      var r = await sb.from('items').insert({ client_id: S.user.id, art: art, titel: v, frist: document.getElementById(frist).value || null }).select().single();
+      if (r.error) { b.disabled = false; fail(r.error); return null; }
+      fertig(b); melden(); window.scrollTo(0, 0);
+      return r.data;
+    };
     document.getElementById('sa').onclick = async function () {
-      var v = document.getElementById('ta').value.trim();
-      if (!v) { document.getElementById('ta').focus(); return; }
-      this.disabled = true;
-      var r = await sb.from('items').insert({ client_id: S.user.id, art: 'Aufgabe', titel: v }).select().single();
-      if (r.error) { this.disabled = false; return fail(r.error); }
-      S.note = 'Aufgabe gesendet – ClearDesk hat sie erhalten.'; load();
+      var i = await anlegen(this, 'ta', 'Aufgabe', 'tf'); if (!i) return;
+      S.doc = null; S.note = T('Aufgabe gesendet – ClearDesk hat sie erhalten.'); load();
     };
     document.getElementById('sd').onclick = async function () {
-      var art = document.getElementById('dk').value, t = document.getElementById('dt').value.trim();
-      if (!t) { document.getElementById('dt').focus(); return; }
-      this.disabled = true;
-      var r = await sb.from('items').insert({ client_id: S.user.id, art: art, titel: t }).select().single();
-      if (r.error) { this.disabled = false; return fail(r.error); }
-      var subj = '[ClearDesk #' + r.data.id + '] ' + art + ': ' + t;
-      var body = 'Hallo ClearDesk,\n\nanbei: ' + t + '\n\n(Bitte Datei oder Foto anhängen.)\n';
-      S.note = 'Eingetragen als Vorgang #' + r.data.id + '. Bitte die Datei in der E-Mail anhängen und senden.';
-      location.href = 'mailto:' + MAIL + '?subject=' + encodeURIComponent(subj) + '&body=' + encodeURIComponent(body);
+      var i = await anlegen(this, 'dt', document.getElementById('dk').value, 'df'); if (!i) return;
+      S.doc = i.id; S.note = T('Eingetragen als Vorgang #{id}. Bitte die Datei in der E-Mail anhängen und senden.', { id: i.id });
+      location.href = mailDaten(i).href;
       load();
     };
   }
 
+  function fristHtml(i) {
+    if (!i.frist) return '';
+    var tage = Math.round((new Date(i.frist + 'T12:00') - new Date(ymd(new Date()) + 'T12:00')) / 864e5), eilig = i.status !== 'ok' && tage <= 3;
+    return '<span class="kind frist' + (eilig ? ' eilig' : '') + '">' + T('Frist') + ': ' + dtag(i.frist) + (i.status === 'ok' ? '' : tage < 0 ? ' · ' + T('überfällig') : tage === 0 ? ' · ' + T('heute') : tage === 1 ? ' · ' + T('morgen') : '') + '</span>';
+  }
   function itemCard(i, admin) {
     var kunde = admin ? (S.kunden.find(function (k) { return k.id === i.client_id; }) || {}) : null;
     var mins = S.zeiten.filter(function (z) { return z.item_id === i.id && inMonth(z.tag, 0); }).reduce(function (a, z) { return a + z.minuten; }, 0);
-    var h = '<div class="card vg vg-' + i.status + (admin && i.status === 'neu' ? ' isnew' : '') + '">' +
-      '<div class="row sp"><span class="st s-' + i.status + '">' + LBL[i.status] + '</span><span class="m small">#' + i.id + ' · ' + dt(i.created_at) + '</span></div>' +
-      (admin ? '<div><b>' + esc(kunde.firma || kunde.email || '?') + '</b></div>' : '') +
+    var ms = S.msgs.filter(function (m) { return m.item_id === i.id; });
+    var h = '<div class="card vg vg-' + i.status + (admin && (i.status === 'neu' || i.kunde_neu) ? ' isnew' : '') + '">' +
+      '<div class="row sp"><span class="st s-' + i.status + '">' + T(LBL[i.status]) + '</span><span class="m small">#' + i.id + ' · ' + dt(i.created_at) + '</span></div>' +
+      (admin ? '<div><b>' + esc(kunde.firma || kunde.email || '?') + '</b>' + (i.kunde_neu ? ' <span class="st s-neu">Neue Nachricht vom Kunden</span>' : '') + '</div>' : '') +
       '<div class="vg-t">' + esc(i.titel) + '</div>' +
-      '<div class="row"><span class="kind">' + esc(i.art) + '</span>' + (i.festpreis ? '<span class="kind" style="background:#f4ead6;color:#6b4f12">Festpreis: ' + esc(fpText(i)) + '</span>' : '') + '</div>' +
-      (i.antwort || i.kunde_notiz ? '<div class="chat">' +
-        (i.antwort ? '<div class="bub cd"><span class="small">ClearDesk</span>' + esc(i.antwort) + '</div>' : '') +
-        (i.kunde_notiz ? '<div class="bub ku"><span class="small">' + (admin ? 'Kunde' : 'Sie') + '</span>' + esc(i.kunde_notiz) + '</div>' : '') + '</div>' : '') +
+      '<div class="row"><span class="kind">' + esc(T(i.art)) + '</span>' + fristHtml(i) + (i.festpreis ? '<span class="kind" style="background:#f4ead6;color:#6b4f12">' + T('Festpreis') + ': ' + esc(fpText(i)) + '</span>' : '') + '</div>' +
+      (ms.length ? '<div class="chat">' + ms.map(function (m) {
+        return '<div class="bub ' + (m.von === 'cd' ? 'cd' : 'ku') + '"><span class="small">' + (m.von === 'cd' ? 'ClearDesk' : admin ? 'Kunde' : T('Sie')) + ' · ' + dt(m.created_at) + '</span>' + esc(m.text) + '</div>'; }).join('') + '</div>' : '') +
       (admin && mins ? '<div class="m">Diesen Monat gebucht: <b>' + hh(mins) + '</b> – ' + (i.festpreis ? 'Festpreis, nicht aufs Paket' : (function () { var kd = V(S.kunden.find(function (x) { return x.id === i.client_id; }) || {}, 0); return (kd.vertrag || 'monat') === 'monat' ? 'zählt aufs Monatspaket' : 'nach Aufwand (kein Paket)'; })()) + '</div>' +
         '<div class="act">' + S.zeiten.filter(function (z) { return z.item_id === i.id && inMonth(z.tag, 0); }).map(function (z) {
-          return '<button class="btn2" data-dz="' + z.id + '" title="Diese Zeit löschen">' + new Date(z.tag + 'T12:00').toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' }) + ' · ' + hh(z.minuten) + ' ✕</button>';
+          return '<button class="btn2" data-dz="' + z.id + '" title="Diese Zeit löschen">' + dkurz(z.tag) + ' · ' + hh(z.minuten) + ' ✕</button>';
         }).join('') + '</div>' : '');
-    if (!admin && i.status === 'frage') {
-      h += '<label>Ihre Antwort<textarea data-r="' + i.id + '" maxlength="2000"></textarea></label><button class="btn" data-ans="' + i.id + '">Antwort senden</button>';
+    if (!admin && i.status !== 'ok') {
+      var antw = '<label>' + T(i.status === 'frage' ? 'Ihre Antwort' : 'Ihre Nachricht') + '<textarea data-r="' + i.id + '" maxlength="2000"></textarea></label><button class="btn" data-ans="' + i.id + '">' + T(i.status === 'frage' ? 'Antwort senden' : 'Nachricht senden') + '</button>';
+      h += i.status === 'frage' ? antw : '<details' + (S.drafts['data-r=' + i.id + '@'] ? ' open' : '') + '><summary class="m" style="cursor:pointer">' + T('Etwas ergänzen oder nachfragen') + '</summary><div style="display:grid;gap:10px;margin-top:8px">' + antw + '</div></details>';
+      h += '<button class="btn2" data-doc="' + i.id + '">' + T('Datei dazu per E-Mail schicken') + '</button>';
     }
     if (admin && i.status !== 'ok') {
-      h += '<textarea data-t="' + i.id + '" maxlength="2000" placeholder="Text an den Kunden (für Rückfrage oder Erledigt)"></textarea>' +
+      h += '<textarea data-t="' + i.id + '" maxlength="2000" placeholder="Text an den Kunden (bei „Erledigt“ freiwillig)"></textarea>' +
         '<div class="act">' +
+        (i.kunde_neu ? '<button class="gold" data-a="gelesen" data-id="' + i.id + '">Gelesen ✓</button>' : '') +
         (i.status !== 'arb' ? '<button class="btn2" data-a="arb" data-id="' + i.id + '">In Arbeit</button>' : '') +
         '<button class="btn2" data-a="frage" data-id="' + i.id + '">Rückfrage senden</button>' +
+        '<button class="btn2" data-a="info" data-id="' + i.id + '">Nur Info senden</button>' +
         '<button class="btn2" data-a="15" data-id="' + i.id + '">+15 Min.</button>' +
         '<button class="btn2" data-a="60" data-id="' + i.id + '">+1 Std.</button>' +
         '<button class="btn" data-a="ok" data-id="' + i.id + '">Erledigt</button>' +
         '</div>' +
-        '<details' + (i.festpreis ? '' : '') + '><summary class="m" style="cursor:pointer">' + (i.festpreis ? 'Festpreis ändern / zurück aufs Paket' : 'Als Festpreis-Leistung abrechnen (nicht aufs Paket)') + '</summary>' +
+        '<label style="max-width:220px">Frist<input type="date" data-frist="' + i.id + '" data-nodraft value="' + esc(i.frist || '') + '"></label>' +
+        '<details><summary class="m" style="cursor:pointer">' + (i.festpreis ? 'Festpreis ändern / zurück aufs Paket' : 'Als Festpreis-Leistung abrechnen (nicht aufs Paket)') + '</summary>' +
         '<div class="row" style="margin-top:8px"><label style="flex:2">Leistung<select data-fpl="' + i.id + '">' + LEISTUNGEN.map(function (l) {
           return '<option data-p="' + l[1] + '"' + (i.fp_leistung === l[0] ? ' selected' : '') + '>' + esc(l[0]) + '</option>'; }).join('') + '</select></label>' +
         '<label style="flex:1">Preis netto (€)<input type="number" min="0" step="0.01" data-fpb="' + i.id + '" value="' + (i.fp_betrag != null && i.festpreis ? i.fp_betrag : LEISTUNGEN[0][1]) + '"></label></div>' +
@@ -308,60 +466,60 @@
   function paneVorgaenge(p) {
     var frage = S.items.filter(function (i) { return i.status === 'frage'; });
     var lauf = S.items.filter(function (i) { return i.status === 'neu' || i.status === 'arb'; });
-    var fertig = S.items.filter(function (i) { return i.status === 'ok'; });
+    var fert = S.items.filter(function (i) { return i.status === 'ok'; });
     var card = function (i) { return itemCard(i, false); };
-    p.innerHTML = !S.items.length ? '<p class="m">Noch keine Vorgänge. Unter „Senden“ schicken Sie die erste Aufgabe.</p>' :
-      (frage.length ? '<div class="sech" style="background:#1f4f82">Ihre Antwort wird benötigt (' + frage.length + ')</div>' + frage.map(card).join('') : '') +
-      '<div class="sech sech-lauf">In Bearbeitung (' + lauf.length + ')</div>' + (lauf.length ? lauf.map(card).join('') : '<p class="m">Nichts offen.</p>') +
-      (fertig.length ? '<details class="card erl"><summary style="cursor:pointer"><b>Erledigt (' + fertig.length + ')</b> <span class="m">– antippen zum Anzeigen</span></summary><div style="margin-top:10px">' + fertig.map(card).join('') + '</div></details>' : '');
+    p.innerHTML = !S.items.length ? '<p class="m">' + T('Noch keine Vorgänge. Unter „Senden“ schicken Sie die erste Aufgabe.') + '</p>' :
+      (frage.length ? '<div class="sech" style="background:#1f4f82">' + T('Ihre Antwort wird benötigt') + ' (' + frage.length + ')</div>' + frage.map(card).join('') : '') +
+      '<div class="sech sech-lauf">' + T('In Bearbeitung') + ' (' + lauf.length + ')</div>' + (lauf.length ? lauf.map(card).join('') : '<p class="m">' + T('Nichts offen.') + '</p>') +
+      (fert.length ? '<details class="card erl"><summary style="cursor:pointer"><b>' + T('Erledigt') + ' (' + fert.length + ')</b> <span class="m">– ' + T('antippen zum Anzeigen') + '</span></summary><div style="margin-top:10px">' + fert.map(card).join('') + '</div></details>' : '');
     p.onclick = async function (e) {
       var b = e.target.closest('[data-ans]'); if (!b) return;
-      var id = +b.dataset.ans, t = p.querySelector('[data-r="' + id + '"]').value.trim();
-      if (!t) return;
+      var id = +b.dataset.ans, ta = p.querySelector('[data-r="' + id + '"]'), t = ta.value.trim();
+      if (!t) { ta.focus(); return; }
       b.disabled = true;
-      var r = await sb.rpc('kunde_antwortet', { p_item: id, p_text: t });
+      var r = await sb.rpc('kunde_schreibt', { p_item: id, p_text: t });
       if (r.error) { b.disabled = false; return fail(r.error); }
-      S.note = 'Antwort gesendet.'; load();
+      fertig(b); melden(); S.note = T('Nachricht gesendet.'); load();
     };
   }
 
   // --- Kunde: Stunden
   function paneStunden(p) {
-    var off = S.off, k = konto(S.me, off), art = S.me.vertrag || 'monat';
+    var off = S.off, k = konto(S.me, off);
     var rows = k.eintraege.map(function (z) {
       var i = S.items.find(function (x) { return x.id === z.item_id; }) || { titel: '' };
       var t = i.titel.length > 40 ? i.titel.slice(0, 40) + '…' : i.titel;
-      return '<tr><td>' + new Date(z.tag + 'T12:00').toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' }) + ' · ' + esc(t) +
-        (i.festpreis ? ' <span class="m">(Festpreis: ' + esc(i.fp_leistung || '') + ')</span>' : ' <span class="m">(' + ({ monat: 'aus dem Paket', aufwand: 'nach Aufwand', projekt: 'nach Aufwand' })[V(S.me, off).vertrag || 'monat'] + ')</span>') + '</td><td>' + hh(z.minuten) + '</td></tr>';
+      return '<tr><td>' + dkurz(z.tag) + ' · ' + esc(T(t)) +
+        (i.festpreis ? ' <span class="m">(' + T('Festpreis') + ': ' + esc(T(i.fp_leistung || '')) + ')</span>' : ' <span class="m">(' + T(({ monat: 'aus dem Paket', aufwand: 'nach Aufwand', projekt: 'nach Aufwand' })[V(S.me, off).vertrag || 'monat']) + ')</span>') + '</td><td>' + hh(z.minuten) + '</td></tr>';
     }).join('');
-    var nav = '<div class="row sp"><button class="btn2" data-m="-1" aria-label="Vormonat">‹</button><b>' + esc(monthName(off)) + '</b>' +
-      '<button class="btn2" data-m="1" aria-label="Nächster Monat"' + (off >= 0 ? ' disabled' : '') + '>›</button></div>';
+    var nav = '<div class="row sp"><button class="btn2" data-m="-1" aria-label="' + T('Vormonat') + '">‹</button><b>' + esc(monthName(off)) + '</b>' +
+      '<button class="btn2" data-m="1" aria-label="' + T('Nächster Monat') + '"' + (off >= 0 ? ' disabled' : '') + '>›</button></div>';
     var vm = V(S.me, off), art = vm.vertrag || 'monat', top, tb = function (rs) { return '<table class="tbl">' + rs.map(function (r) { return '<tr><td>' + r[0] + '</td><td>' + r[1] + '</td></tr>'; }).join('') + '</table>'; };
     var nx = off === 0 ? kuenftig(S.me) : null;
-    var hinweis = nx ? '<div class="msg">Ab ' + esc(new Date(nx.ab + 'T12:00').toLocaleDateString('de-DE', { month: 'long', year: 'numeric' })) + ' gilt: ' + esc(vText(nx)) + '</div>' : '';
+    var hinweis = nx ? '<div class="msg">' + T('Ab {d} gilt', { d: esc(new Date(nx.ab + 'T12:00').toLocaleDateString(loc(), { day: 'numeric', month: 'long', year: 'numeric' })) }) + ': ' + esc(vText(nx)) + '</div>' : '';
     if (art === 'monat') {
       var ges = k.pak + k.carry, ausPaket = Math.min(k.used, ges), zus = Math.max(0, k.used - ges);
-      var rs = [['Paket ' + vm.paket_std + ' Std.' + (k.carry ? ' + ' + hh(k.carry) + ' Übertrag aus ' + esc(mStart(off - 1).toLocaleDateString('de-DE', { month: 'long' })) : ''), '<b>' + hh(ges) + '</b> verfügbar'],
-        ['Davon genutzt (aus dem Paket)', hh(ausPaket)], ['Noch frei im Paket', hh(Math.max(0, ges - k.used))]];
-      if (zus) rs.push(['Zusatzstunden über dem Paket (werden extra berechnet)', '<b>' + hh(zus) + '</b>']);
-      if (k.fest) rs.push(['Stunden für Festpreis-Aufträge (separat, nicht aus dem Paket)', hh(k.fest)]);
-      top = '<div class="sech">Monatspaket ' + vm.paket_std + ' Stunden</div>' +
-        '<div class="big">' + hh(ausPaket) + ' <span class="m" style="font-size:16px">von ' + hh(ges) + ' aus dem Paket</span></div>' +
+      var rs = [[T('Paket {n} Std.', { n: vm.paket_std }) + (k.carry ? ' + ' + hh(k.carry) + ' ' + T('Übertrag aus dem Vormonat') : ''), '<b>' + hh(ges) + '</b> ' + T('verfügbar')],
+        [T('Davon genutzt (aus dem Paket)'), hh(ausPaket)], [T('Noch frei im Paket'), hh(Math.max(0, ges - k.used))]];
+      if (zus) rs.push([T('Zusatzstunden über dem Paket (werden extra berechnet)'), '<b>' + hh(zus) + '</b>']);
+      if (k.fest) rs.push([T('Stunden für Festpreis-Aufträge (separat, nicht aus dem Paket)'), hh(k.fest)]);
+      top = '<div class="sech">' + T('Monatspaket {n} Stunden', { n: vm.paket_std }) + '</div>' +
+        '<div class="big">' + hh(ausPaket) + ' <span class="m" style="font-size:16px">' + T('von {h} aus dem Paket', { h: hh(ges) }) + '</span></div>' +
         '<div class="meter"><i style="width:' + Math.min(100, ges ? ausPaket / ges * 100 : 0) + '%"></i></div>' + tb(rs) +
-        '<div class="m small">Nicht genutzte Paketstunden können einmalig in den Folgemonat übertragen werden.</div>';
+        '<div class="m small">' + T('Nicht genutzte Paketstunden können einmalig in den Folgemonat übertragen werden.') + '</div>';
     } else if (art === 'aufwand') {
-      var ra = [['Stunden nach Aufwand (je ' + eur(satz(vm)) + ')', '<b>' + hh(k.used) + '</b>']];
-      if (k.fest) ra.push(['Stunden für Festpreis-Aufträge (separat)', hh(k.fest)]);
-      top = '<div class="sech">Abrechnung nach Aufwand</div>' + tb(ra);
+      var ra = [[T('Stunden nach Aufwand (je {p})', { p: eur(satz(vm)) }), '<b>' + hh(k.used) + '</b>']];
+      if (k.fest) ra.push([T('Stunden für Festpreis-Aufträge (separat)'), hh(k.fest)]);
+      top = '<div class="sech">' + T('Abrechnung nach Aufwand') + '</div>' + tb(ra);
     } else {
-      var rp = [['Stunden für Festpreis-Leistungen (im Festpreis enthalten)', hh(k.fest)]];
-      if (k.used) rp.push(['Weitere Arbeiten außerhalb der Festpreise (nach Aufwand, je ' + eur(satz(vm)) + ')', '<b>' + hh(k.used) + '</b>']);
-      top = '<div class="sech">Kein Monatspaket – Einzelleistungen</div><div class="m">Festpreis-Leistungen werden zum vereinbarten Preis berechnet, egal wie lange sie dauern.</div>' + tb(rp);
+      var rp = [[T('Stunden für Festpreis-Leistungen (im Festpreis enthalten)'), hh(k.fest)]];
+      if (k.used) rp.push([T('Weitere Arbeiten außerhalb der Festpreise (nach Aufwand, je {p})', { p: eur(satz(vm)) }), '<b>' + hh(k.used) + '</b>']);
+      top = '<div class="sech">' + T('Kein Monatspaket – Einzelleistungen') + '</div><div class="m">' + T('Festpreis-Leistungen werden zum vereinbarten Preis berechnet, egal wie lange sie dauern.') + '</div>' + tb(rp);
     }
     top += hinweis;
     p.innerHTML = '<div class="card">' + nav + top + '</div>' + abrHtml(S.me, off) +
-      '<div class="card"><div class="sech">Stundennachweis</div>' + (rows ? '<table class="tbl">' + rows + '</table>' : '<p class="m">Keine Zeiten in diesem Monat.</p>') + '</div>';
-    p.onclick = function (e) { var m = e.target.closest('[data-m]'); if (!m || m.disabled) return; S.off = Math.min(0, Math.max(-12, S.off + +m.dataset.m)); render(); };
+      '<div class="card"><div class="sech">' + T('Stundennachweis') + '</div>' + (rows ? '<table class="tbl">' + rows + '</table><button class="btn2" data-spdf="1">' + T('Als PDF speichern') + '</button>' : '<p class="m">' + T('Keine Zeiten in diesem Monat.') + '</p>') + '</div>';
+    p.onclick = function (e) { var pb = e.target.closest('[data-spdf]'); if (pb) { stundenPdf(pb, S.me, S.off); return; } var m = e.target.closest('[data-m]'); if (!m || m.disabled) return; S.off = Math.min(0, Math.max(-12, S.off + +m.dataset.m)); render(); };
   }
 
   // --- Admin: Eingang
@@ -371,11 +529,19 @@
       if (S.filter === 'offen') return i.status !== 'ok';
       if (S.filter === 'alle') return true;
       return i.client_id === S.filter;
-    }).sort(function (a, b) { return (a.status === 'neu' ? 0 : 1) - (b.status === 'neu' ? 0 : 1); });
+    }).sort(function (a, b) { // Neues zuerst, dann nach Frist, dann das Jüngste
+      var n = function (i) { return i.status === 'neu' || i.kunde_neu ? 0 : 1; }, f = function (i) { return i.status !== 'ok' && i.frist ? i.frist : '9999'; };
+      return n(a) - n(b) || (f(a) < f(b) ? -1 : f(a) > f(b) ? 1 : 0);
+    });
     p.innerHTML = '<div class="filt">' + [['offen', 'Offen'], ['alle', 'Alle']].concat(kunden.map(function (k) { return [k.id, k.firma || k.email]; }))
       .map(function (f) { return '<button data-f="' + esc(f[0]) + '" aria-pressed="' + (S.filter === f[0]) + '">' + esc(f[1]) + '</button>'; }).join('') + '</div>' +
       (list.length ? list.map(function (i) { return itemCard(i, true); }).join('') : '<p class="m">Keine Vorgänge.</p>');
-    p.onchange = function (e) {
+    p.onchange = async function (e) {
+      if (e.target.matches('[data-frist]')) {
+        var rf = await sb.from('items').update({ frist: e.target.value || null }).eq('id', +e.target.dataset.frist);
+        if (rf.error) return fail(rf.error);
+        S.note = 'Frist gespeichert.'; load(); return;
+      }
       var sl = e.target.closest('[data-fpl]'); if (!sl) return;
       var pr = sl.selectedOptions[0].dataset.p; if (+pr) p.querySelector('[data-fpb="' + sl.dataset.fpl + '"]').value = pr;
     };
@@ -401,16 +567,18 @@
       } else if (a === 'fpoff') {
         r = await sb.from('items').update({ festpreis: false, fp_leistung: '', fp_betrag: null, updated_at: new Date().toISOString() }).eq('id', id);
       } else if (a === '15' || a === '60') {
-        r = await sb.from('zeiten').insert({ item_id: id, client_id: i.client_id, minuten: +a });
+        r = await sb.from('zeiten').insert({ item_id: id, client_id: i.client_id, minuten: +a, tag: ymd(new Date()) });
         if (!r.error && i.status === 'neu') r = await sb.from('items').update({ status: 'arb', updated_at: new Date().toISOString() }).eq('id', id);
+      } else if (a === 'arb' || a === 'gelesen') {
+        r = await sb.from('items').update(a === 'arb' ? { status: 'arb', kunde_neu: false, updated_at: new Date().toISOString() } : { kunde_neu: false }).eq('id', id);
       } else {
-        var upd = { status: a, updated_at: new Date().toISOString() };
-        if (a === 'frage') { if (!txt) { b.disabled = false; p.querySelector('[data-t="' + id + '"]').focus(); return; } upd.antwort = txt; }
-        if (a === 'ok') upd.antwort = txt || 'Erledigt.';
-        r = await sb.from('items').update(upd).eq('id', id);
+        if (!txt && a !== 'ok') { b.disabled = false; p.querySelector('[data-t="' + id + '"]').focus(); return; }
+        r = await sb.rpc('cd_schreibt', { p_item: id, p_text: txt, p_art: a });
+        if (!r.error) { delete S.drafts[dkey(p.querySelector('[data-t="' + id + '"]'))]; melden(); }
       }
       if (r.error) { b.disabled = false; return fail(r.error); }
-      S.note = ''; load();
+      if (a === 'fp' || a === 'fpoff') ['fpl', 'fpb'].forEach(function (x) { var el = p.querySelector('[data-' + x + '="' + id + '"]'); if (el) delete S.drafts[dkey(el)]; });
+      S.note = a === 'frage' ? 'Rückfrage gesendet.' : a === 'info' ? 'Nachricht gesendet.' : a === 'ok' ? 'Vorgang #' + id + ' ist erledigt.' : ''; load();
     };
   }
 
@@ -423,10 +591,11 @@
       '<p class="m">Der Kunde bekommt eine E-Mail mit Link und legt sein Passwort selbst fest.</p>' +
       '<label>E-Mail des Kunden<input type="email" id="ne" maxlength="200"></label>' +
       '<label>Firma<input type="text" id="nf" maxlength="120"></label>' +
+      '<label>Sprache der App und der E-Mails<select id="nspr"><option value="de">Deutsch</option><option value="hr">Kroatisch</option></select></label>' +
       '<div class="sech">Laufender Vertrag</div>' +
       '<label><select id="nv">' + [['m10', 'Monatspaket 10 Std. – 360 €/Monat'], ['m20', 'Monatspaket 20 Std. – 680 €/Monat'], ['mx', 'Monatspaket mit eigener Stundenzahl'], ['aufwand', 'Nach Aufwand – 38 €/Std.'], ['projekt', 'Kein laufender Vertrag, nur Einzelleistungen']]
         .map(function (o) { return '<option value="' + o[0] + '">' + o[1] + '</option>'; }).join('') + '</select></label>' +
-      '<div class="row hidden" id="nmx"><label style="flex:1">Stunden/Monat<input type="number" id="np" min="1" max="200" value="15"></label><label style="flex:1">Preis €/Monat netto<input type="number" id="npr" min="0" step="0.01" value="630"></label></div>' +
+      '<div class="row hidden" id="nmx"><label style="flex:1">Stunden/Monat<input type="number" id="np" min="1" max="200" value="15"></label><label style="flex:1">Preis €/Monat netto<input type="number" id="npr" min="0" step="0.01" value="540"></label></div>' +
       '<div class="sech">Festpreis-Leistungen dazubuchen</div>' +
       '<p class="m">Optional. Jede angehakte Leistung wird beim Kunden als Vorgang mit Festpreis angelegt.</p>' +
       LEISTUNGEN.filter(function (l) { return l[1]; }).map(function (l, n) {
@@ -445,7 +614,7 @@
           var fps = mine.filter(function (i) { return i.festpreis; });
           var vtxt = vText(kv0) + (nx ? ' → ab ' + new Date(nx.ab + 'T12:00').toLocaleDateString('de-DE', { month: 'short', year: 'numeric' }) + ': ' + vText(nx) : '');
           var monate = [0, -1, -2].map(function (o) { var x = konto(k, o);
-            return '<tr><td style="white-space:nowrap">' + esc(mStart(o).toLocaleDateString('de-DE', { month: 'short', year: 'numeric' })) + '</td><td>' + hh(x.used) + (v === 'monat' ? ' von ' + hh(x.pak + x.carry) : '') + (x.fest ? ' · Festpreis ' + hh(x.fest) : '') + '</td></tr>'; }).join('');
+            return '<tr><td style="white-space:nowrap">' + esc(mStart(o).toLocaleDateString('de-DE', { month: 'short', year: 'numeric' })) + '</td><td>' + hh(x.used) + (v === 'monat' ? ' von ' + hh(x.pak + x.carry) : '') + (x.fest ? ' · Festpreis ' + hh(x.fest) : '') + '</td><td>' + (x.eintraege.length ? '<button class="btn2 klein" data-kpdf="' + o + '" data-kid="' + k.id + '">PDF</button>' : '') + '</td></tr>'; }).join('');
           var fpRows = fps.length ? fps.map(function (i) {
             return '<tr><td>' + dt(i.created_at) + ' · ' + esc(i.fp_leistung || i.titel) + ' <span class="st s-' + i.status + '">' + LBL[i.status] + '</span></td><td>' + (i.fp_betrag != null ? eur(i.fp_betrag) : '–') + '</td></tr>'; }).join('') +
             '<tr><td><b>Summe Festpreise</b> (netto)</td><td><b>' + eur(fps.reduce(function (a, i) { return a + (+i.fp_betrag || 0); }, 0)) + '</b></td></tr>' : '';
@@ -472,6 +641,7 @@
             '<button class="btn" data-vsave="' + k.id + '">Vertrag speichern</button>' +
             '<div class="sech">Firma und Zugang</div>' +
             '<label>Firma<input type="text" data-fi="firma" value="' + esc(k.firma) + '"></label>' +
+            '<label>Sprache der App und der E-Mails<select data-fi="sprache"><option value="de"' + (k.sprache !== 'hr' ? ' selected' : '') + '>Deutsch</option><option value="hr"' + (k.sprache === 'hr' ? ' selected' : '') + '>Kroatisch</option></select></label>' +
             '<div class="row">' +
             '<label style="flex:1">Zugang zur App<select data-fi="aktiv"><option value="true"' + (k.aktiv ? ' selected' : '') + '>aktiv</option><option value="false"' + (!k.aktiv ? ' selected' : '') + '>gesperrt</option></select></label></div>' +
             '<label class="hidden" data-abs-wrap style="display:flex;gap:8px;align-items:flex-start;color:var(--ink)"><input type="checkbox" data-abs style="width:22px;height:22px;margin-top:2px">' +
@@ -481,7 +651,8 @@
             '<p class="m">Zuerst wird die komplette Auftragshistorie (Vorgänge, Stunden, Festpreise) als PDF auf diesem Gerät gespeichert. Erst danach können Sie löschen. Gelöscht werden Zugang, Vorgänge, Zeiten und Verträge – endgültig. Für ein Vertragsende besser „gesperrt“ wählen.</p>' +
             '<button class="btn2" style="border-color:#a3261b;color:#a3261b" data-kdel="' + k.id + '">PDF sichern und Kunde löschen</button></div></details></div></details>';
         }).join('');
-      })();
+      })() + mfaHtml();
+    if (S.enr) document.getElementById('qr').src = S.enr.qr;
     var vxShow = function (sel) { var c = sel.closest('[data-k]'); [].forEach.call(c.querySelectorAll('[data-vx]'), function (el) { el.classList.toggle('hidden', el.dataset.vx !== sel.value); }); };
     [].forEach.call(p.querySelectorAll('[data-vp]'), vxShow);
     p.onchange = function (e) {
@@ -494,6 +665,10 @@
       }
     };
     p.onclick = async function (e) {
+      var kp = e.target.closest('[data-kpdf]');
+      if (kp) { stundenPdf(kp, S.kunden.find(function (x) { return x.id === kp.dataset.kid; }), +kp.dataset.kpdf); return; }
+      var mf = e.target.closest('[data-mfa]');
+      if (mf) return mfaKlick(mf);
       var kd = e.target.closest('[data-kdel]');
       if (kd) {
         var kk = S.kunden.find(function (x) { return x.id === kd.dataset.kdel; }) || {};
@@ -534,11 +709,11 @@
         // Preise und Festpreis-Leistungen nachtragen (als Admin erlaubt)
         var np = await sb.from('profiles').select('id').eq('email', em.toLowerCase()).single();
         if (!np.error && np.data) {
-          var pu = {}; if (cfg.monatspreis != null) pu.monatspreis = cfg.monatspreis; if (cfg.stundensatz != null) pu.stundensatz = cfg.stundensatz;
+          var pu = { sprache: document.getElementById('nspr') ? document.getElementById('nspr').value : 'de' }; if (cfg.monatspreis != null) pu.monatspreis = cfg.monatspreis; if (cfg.stundensatz != null) pu.stundensatz = cfg.stundensatz;
           if (Object.keys(pu).length) await sb.from('profiles').update(pu).eq('id', np.data.id);
           if (fl.length) await sb.from('items').insert(fl.map(function (x) { return { client_id: np.data.id, art: 'Aufgabe', titel: x.name, festpreis: true, fp_leistung: x.name, fp_betrag: isNaN(x.preis) ? null : x.preis }; }));
         }
-        S.openInv = false;
+        S.openInv = false; fertig(nb);
         S.note = 'Einladung an ' + em + ' gesendet' + (fl.length ? ', ' + fl.length + ' Festpreis-Leistung(en) angelegt' : '') + '.'; load(); return;
       }
       var kc = e.target.closest('summary') && e.target.closest('details.kc');
@@ -550,18 +725,18 @@
         var vc = vb.closest('[data-k]'), vp = vc.querySelector('[data-vp]').value;
         var row = vp === 'm10' ? { vertrag: 'monat', paket_std: 10, monatspreis: 360 } : vp === 'm20' ? { vertrag: 'monat', paket_std: 20, monatspreis: 680 } :
           vp === 'mx' ? { vertrag: 'monat', paket_std: Math.max(1, parseInt(vc.querySelector('[data-vh]').value, 10) || 10), monatspreis: parseFloat(vc.querySelector('[data-vm]').value) || null } :
-          vp === 'aufwand' ? { vertrag: 'aufwand', paket_std: 10, stundensatz: parseFloat(vc.querySelector('[data-vs]').value) || 45 } :
+          vp === 'aufwand' ? { vertrag: 'aufwand', paket_std: 10, stundensatz: parseFloat(vc.querySelector('[data-vs]').value) || 38 } :
           { vertrag: 'projekt', paket_std: 10, projekt_name: vc.querySelector('[data-vn]').value.trim() };
         row.client_id = vb.dataset.vsave; row.ab = ymd(mStart(+vc.querySelector('[data-vab]').value));
         row.monatspreis = row.monatspreis == null ? null : row.monatspreis; row.stundensatz = row.stundensatz == null ? null : row.stundensatz; row.projekt_name = row.projekt_name || '';
         vb.disabled = true;
         var rv = await sb.from('vertraege').upsert(row, { onConflict: 'client_id,ab' });
         if (rv.error) { vb.disabled = false; return fail(rv.error); }
-        S.note = 'Vertrag gespeichert, gilt ab ' + new Date(row.ab + 'T12:00').toLocaleDateString('de-DE', { month: 'long', year: 'numeric' }) + '.'; load(); return;
+        fertig(vb); S.note = 'Vertrag gespeichert, gilt ab ' + new Date(row.ab + 'T12:00').toLocaleDateString('de-DE', { month: 'long', year: 'numeric' }) + '.'; load(); return;
       }
       var b = e.target.closest('[data-save]'); if (!b) return;
       var c = b.closest('[data-k]');
-      var upd = { firma: c.querySelector('[data-fi=firma]').value.trim(), aktiv: c.querySelector('[data-fi=aktiv]').value === 'true' };
+      var upd = { firma: c.querySelector('[data-fi=firma]').value.trim(), sprache: c.querySelector('[data-fi=sprache]').value, aktiv: c.querySelector('[data-fi=aktiv]').value === 'true' };
       var abs = c.querySelector('[data-abs]').checked, kerr = c.querySelector('[data-kerr]');
       b.disabled = true; kerr.textContent = '';
       if (abs) { upd.aktiv = true; b.textContent = 'PDF wird erstellt und gesendet …'; }
@@ -572,55 +747,155 @@
           var ra = await sb.functions.invoke('abschluss', { body: { client_id: b.dataset.save } });
           var msg = ra.error ? ((ra.error.context && ra.error.context.json ? (await ra.error.context.json()).error : '') || ra.error.message) : (ra.data && ra.data.error);
           if (msg) throw new Error(msg);
-        } catch (x) { b.disabled = false; b.textContent = 'Änderungen speichern'; kerr.textContent = 'Fehler: ' + x.message + ' – Zugang ist noch aktiv.'; return; }
-        S.note = 'Auftragshistorie verschickt und Zugang gesperrt.'; S.openK = null; load(); return;
+        } catch (x) { b.disabled = false; b.textContent = 'Firma und Zugang speichern'; kerr.textContent = 'Fehler: ' + x.message + ' – Zugang ist noch aktiv.'; return; }
+        fertig(b); S.note = 'Auftragshistorie verschickt und Zugang gesperrt.'; S.openK = null; load(); return;
       }
-      S.note = 'Gespeichert.'; load();
+      fertig(b); S.note = 'Gespeichert.'; load();
     };
   }
 
-  // ---------- Auftragshistorie als PDF (im Browser, vor dem Löschen) ----------
-  function ladePdfLib() {
-    if (window.PDFLib) return Promise.resolve();
-    return new Promise(function (ok, no) { var s = document.createElement('script'); s.src = 'pdf-lib.min.js?v=1.17.1'; s.onload = ok; s.onerror = function () { no(new Error('PDF-Baustein konnte nicht geladen werden')); }; document.head.appendChild(s); });
+  // --- Admin: Zwei-Faktor-Anmeldung
+  function mfaHtml() {
+    var an = S.faktoren.length > 0, h = '<h2 style="margin:22px 0 10px">Sicherheit</h2><div class="card"><div class="row sp"><b>Zwei-Faktor-Anmeldung</b><span class="st ' + (an ? 's-ok' : 's-neu') + '">' + (an ? 'eingeschaltet' : 'aus') + '</span></div>';
+    if (S.enr) return h + '<p class="m">1. Authenticator-App öffnen (z. B. Google Authenticator oder Microsoft Authenticator) und diesen Code scannen.</p>' +
+      '<img id="qr" alt="QR-Code für die Authenticator-App" width="200" height="200" style="background:#fff;border:1px solid var(--line);border-radius:10px;padding:8px">' +
+      '<p class="m">Die App ist auf demselben Handy? Dann hier tippen oder den Schlüssel kopieren:</p>' +
+      '<div class="act"><a class="btn2" href="' + esc(S.enr.uri) + '">In Authenticator-App öffnen</a><button class="btn2" data-mfa="kopie">Schlüssel kopieren</button></div>' +
+      '<label>2. Den 6-stelligen Code aus der App eingeben<input type="text" id="mfn" data-nodraft inputmode="numeric" autocomplete="one-time-code" maxlength="7"></label>' +
+      '<div class="act"><button class="btn" data-mfa="ok">Einschalten</button><button class="btn2" data-mfa="weg">Abbrechen</button></div><p class="err" id="mfe" role="alert"></p></div>';
+    return h + '<p class="m">' + (an ? 'Bei der Anmeldung wird zusätzlich ein Code aus deiner Authenticator-App abgefragt (' + S.faktoren.length + (S.faktoren.length === 1 ? ' Gerät' : ' Geräte') + '). Tipp: Ein zweites Gerät einrichten, falls das Handy verloren geht.'
+      : 'Dein Zugang sieht alle Kunden. Mit einem zusätzlichen Code vom Handy kommt niemand hinein, auch wenn er dein Passwort kennt.') + '</p>' +
+      '<div class="act"><button class="' + (an ? 'btn2' : 'btn') + '" data-mfa="neu">' + (an ? 'Weiteres Gerät einrichten' : 'Einrichten') + '</button>' + (an ? '<button class="btn2" data-mfa="aus">Ausschalten</button>' : '') + '</div></div>';
   }
-  async function historiePdf(k, items, zeiten) {
+  async function mfaKlick(b) {
+    var a = b.dataset.mfa;
+    if (a === 'kopie') return kopieren(b, S.enr.secret);
+    try {
+      if (a === 'aus' && b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Wirklich ausschalten?'; b.classList.add('gold'); return; }
+      b.disabled = true; S.note = '';
+      if (a === 'neu') {
+        var f = await sb.auth.mfa.listFactors(); if (f.error) throw f.error;
+        var alt = (f.data.all || []).filter(function (x) { return x.status !== 'verified'; }); // abgebrochene Versuche aufräumen
+        for (var n = 0; n < alt.length; n++) await sb.auth.mfa.unenroll({ factorId: alt[n].id });
+        var r = await sb.auth.mfa.enroll({ factorType: 'totp', issuer: 'ClearDesk', friendlyName: 'ClearDesk ' + new Date().toISOString().slice(0, 19) });
+        if (r.error) throw r.error;
+        S.enr = { id: r.data.id, qr: r.data.totp.qr_code, secret: r.data.totp.secret, uri: r.data.totp.uri };
+      } else if (a === 'ok') {
+        var c = document.getElementById('mfn').value.replace(/\D/g, ''), er = document.getElementById('mfe');
+        if (c.length !== 6) { b.disabled = false; er.textContent = 'Der Code hat 6 Ziffern.'; return; }
+        var v = await sb.auth.mfa.challengeAndVerify({ factorId: S.enr.id, code: c });
+        if (v.error) { b.disabled = false; er.textContent = 'Der Code stimmt nicht oder ist abgelaufen. Bitte den nächsten Code nehmen.'; return; }
+        S.enr = null; S.note = 'Zwei-Faktor-Anmeldung ist eingeschaltet. Ab jetzt wird bei jeder Anmeldung der Code abgefragt.'; await faktorenLaden();
+      } else if (a === 'weg') {
+        await sb.auth.mfa.unenroll({ factorId: S.enr.id }); S.enr = null;
+      } else if (a === 'aus') {
+        for (var m = 0; m < S.faktoren.length; m++) { var u = await sb.auth.mfa.unenroll({ factorId: S.faktoren[m].id }); if (u.error) throw u.error; }
+        await sb.auth.refreshSession(); S.note = 'Zwei-Faktor-Anmeldung ist ausgeschaltet.'; await faktorenLaden();
+      }
+      render();
+    } catch (e) { fail(e); }
+  }
+
+  // ---------- PDF: Stundennachweis und Auftragshistorie (entstehen im Browser) ----------
+  function ladeSkript(src) {
+    return new Promise(function (ok, no) { var s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = function () { no(new Error(T('PDF-Baustein konnte nicht geladen werden'))); }; document.head.appendChild(s); });
+  }
+  async function ladePdfLib() {
+    if (!window.PDFLib) await ladeSkript('pdf-lib.min.js?v=1.17.1');
+    if (!window.fontkit) await ladeSkript('fontkit.min.js?v=1.1.1');
+    if (!S.fonts) S.fonts = await Promise.all(['400', '700'].map(async function (w) {
+      var r = await fetch('fonts/opensans-' + w + '.ttf'); if (!r.ok) throw new Error(T('PDF-Baustein konnte nicht geladen werden')); return r.arrayBuffer(); }));
+  }
+  // Gemeinsamer Aufbau aller ClearDesk-PDFs (A4, eigene Schrift mit č, ć, đ, š, ž)
+  async function pdfBau(titel) {
     await ladePdfLib();
     var L = window.PDFLib, rgb = L.rgb;
-    var LB = { neu: 'Neu', arb: 'In Arbeit', frage: 'Rückfrage', ok: 'Erledigt' };
-    var d = function (s) { return new Date(s).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'Europe/Berlin' }); };
-    var hs = function (m) { return (Math.round((m / 60) * 100) / 100).toLocaleString('de-DE') + ' Std.'; };
-    var eu = function (n) { return n.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' €'; };
-    var clean = function (s) { return String(s == null ? '' : s).replace(/[čć]/g, 'c').replace(/[ČĆ]/g, 'C').replace(/đ/g, 'dj').replace(/Đ/g, 'Dj')
-      .replace(/[„“”]/g, '"').replace(/[‚‘’]/g, "'").replace(/[–—]/g, '-').replace(/…/g, '...').replace(/[^\x20-\x7E -ÿ€šžŠŽ\n]/g, '?'); };
+    var clean = function (s) { return String(s == null ? '' : s).replace(/[\u00a0\u202f\t]/g, ' ').replace(/\r/g, '').replace(/[^\n\x20-\x7E\u00a1-\u017f\u2010-\u2014\u2018-\u201e\u2022\u2026\u20ac]/g, '').replace(/ +/g, ' '); };
     var pdf = await L.PDFDocument.create();
-    var f = await pdf.embedFont(L.StandardFonts.Helvetica), fb = await pdf.embedFont(L.StandardFonts.HelveticaBold);
+    pdf.registerFontkit(window.fontkit);
+    var f = await pdf.embedFont(S.fonts[0]), fb = await pdf.embedFont(S.fonts[1]);
     var green = rgb(0.137, 0.251, 0.235), gold = rgb(0.85, 0.737, 0.52), grey = rgb(0.36, 0.42, 0.4), ink = rgb(0.1, 0.14, 0.13);
     var page = pdf.addPage([595, 842]), y = 800, M = 50, W = 495;
     var newPage = function () { page = pdf.addPage([595, 842]); y = 800; };
     var wrap = function (t, font, size, width) { var out = [];
       clean(t).split('\n').forEach(function (para) { var line = '';
-        para.split(' ').forEach(function (w) { var test = line ? line + ' ' + w : w;
+        para.split(' ').forEach(function (w) {
+          while (font.widthOfTextAtSize(w, size) > width) { var n = w.length; while (n > 1 && font.widthOfTextAtSize(w.slice(0, n), size) > width) n--; if (line) { out.push(line); line = ''; } out.push(w.slice(0, n)); w = w.slice(n); }
+          var test = line ? line + ' ' + w : w;
           if (font.widthOfTextAtSize(test, size) > width && line) { out.push(line); line = w; } else line = test; });
         out.push(line); });
       return out; };
-    var text = function (t, o) { o = o || {}; var size = o.size || 10, font = o.bold ? fb : f;
-      wrap(t, font, size, W).forEach(function (l) { if (y < 60) newPage(); page.drawText(l, { x: M, y: y, size: size, font: font, color: o.color || ink }); y -= size + 4; }); };
-    var band = function (t) { if (y < 100) newPage(); y -= 8;
+    var K = { grey: grey, abstand: function (n) { y -= n; } };
+    K.text = function (t, o) { o = o || {}; var size = o.size || 10, font = o.bold ? fb : f;
+      wrap(t, font, size, W).forEach(function (l) { if (y < 60) newPage(); page.drawText(l, { x: M, y: y, size: size, font: font, color: o.color || ink }); y -= size + 5; }); };
+    K.band = function (t) { if (y < 110) newPage(); y -= 16;
       page.drawRectangle({ x: M, y: y - 6, width: W, height: 22, color: green });
       page.drawRectangle({ x: M, y: y - 6, width: 4, height: 22, color: gold });
       page.drawText(clean(t), { x: M + 12, y: y + 1, size: 11, font: fb, color: rgb(1, 1, 1) }); y -= 28; };
-    var row = function (l, r, bold) { var font = bold ? fb : f, lines = wrap(l, font, 10, W - 110);
-      if (y - lines.length * 14 < 60) newPage(); var top = y;
-      lines.forEach(function (ln) { page.drawText(ln, { x: M + 4, y: y, size: 10, font: font, color: ink }); y -= 14; });
-      var rw = font.widthOfTextAtSize(clean(r), 10);
-      page.drawText(clean(r), { x: M + W - 4 - rw, y: top, size: 10, font: font, color: ink });
+    K.row = function (l, r, bold) { var font = bold ? fb : f, lines = wrap(l, font, 10, W - 130), start = true;
+      if (y - Math.min(lines.length, 5) * 14 < 60) newPage();
+      lines.forEach(function (ln) { if (y < 60) newPage();
+        page.drawText(ln, { x: M + 4, y: y, size: 10, font: font, color: ink });
+        if (start) { var rt = clean(r); page.drawText(rt, { x: M + W - 4 - font.widthOfTextAtSize(rt, 10), y: y, size: 10, font: font, color: ink }); start = false; }
+        y -= 14; });
       page.drawLine({ start: { x: M, y: y + 9 }, end: { x: M + W, y: y + 9 }, thickness: 0.5, color: rgb(0.88, 0.86, 0.83) }); y -= 4; };
+    K.bytes = function () { pdf.setTitle(titel); pdf.setAuthor('ClearDesk');
+      var ps = pdf.getPages(); if (ps.length > 1) ps.forEach(function (pg, n) { var t = (n + 1) + ' / ' + ps.length; pg.drawText(t, { x: M + W - f.widthOfTextAtSize(t, 9), y: 30, size: 9, font: f, color: grey }); });
+      return pdf.save(); };
     page.drawRectangle({ x: 0, y: 772, width: 595, height: 70, color: green });
     page.drawText('Clear', { x: M, y: 798, size: 24, font: fb, color: rgb(1, 1, 1) });
     page.drawText('Desk', { x: M + fb.widthOfTextAtSize('Clear', 24), y: 798, size: 24, font: fb, color: gold });
-    page.drawText('Auftragshistorie', { x: 400, y: 802, size: 14, font: fb, color: rgb(1, 1, 1) });
+    page.drawText(titel, { x: M + W - fb.widthOfTextAtSize(titel, 14), y: 802, size: 14, font: fb, color: rgb(1, 1, 1) });
     y = 745;
+    return K;
+  }
+  function pdfSpeichern(bytes, name) {
+    var url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
+    var a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 60000);
+  }
+  function dateiName(s) { // nur einfache Zeichen, damit die Datei überall und als Anhang funktioniert
+    var m = { 'ä': 'ae', 'ö': 'oe', 'ü': 'ue', 'Ä': 'Ae', 'Ö': 'Oe', 'Ü': 'Ue', 'ß': 'ss', 'đ': 'd', 'Đ': 'D' };
+    return String(s || '').replace(/[äöüÄÖÜßđĐ]/g, function (c) { return m[c]; }).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'Kunde';
+  }
+
+  // Stundennachweis für einen Monat, in der Sprache des Kunden (z. B. als Anlage zur Rechnung)
+  async function stundenPdf(b, k, off) {
+    var alt = LANG, txt = b.textContent; b.disabled = true; b.textContent = '…';
+    try {
+      await ladePdfLib();
+      setLang(S.me.is_admin ? k.sprache : LANG);
+      var K = await pdfBau(T('Stundennachweis')), v = V(k, off), art = v.vertrag || 'monat', ko = konto(k, off);
+      K.text(k.firma || k.email, { size: 14, bold: true });
+      K.text(T('Zeitraum') + ': ' + dtag(ymd(mStart(off))) + ' – ' + dt(new Date(mStart(off + 1) - 432e5)) + ' · ' + T('erstellt am {d}', { d: dt(new Date()) }), { color: K.grey });
+      K.text(T('Vertrag') + ': ' + (art === 'aufwand' ? T('Abrechnung nach Aufwand') : art === 'projekt' ? T('Nur Einzelleistungen') : T('Monatspaket {n} Std.', { n: v.paket_std })), { color: K.grey });
+      K.band(T('Geleistete Stunden'));
+      ko.eintraege.forEach(function (z) {
+        var i = S.items.find(function (x) { return x.id === z.item_id; }) || { titel: '' }, t = i.titel.replace(/\s+/g, ' ');
+        K.row(dt(z.tag + 'T12:00') + ' · ' + (t.length > 160 ? t.slice(0, 160) + '…' : T(t)) + (i.festpreis ? ' (' + T('Festpreis') + ')' : ''), hh(z.minuten));
+      });
+      if (!ko.eintraege.length) K.text(T('Keine Zeiten in diesem Monat.'), { color: K.grey });
+      K.band(T('Zusammenfassung'));
+      if (art === 'monat') {
+        var ges = ko.pak + ko.carry;
+        K.row(T('Paket {n} Std.', { n: v.paket_std }) + (ko.carry ? ' + ' + hh(ko.carry) + ' ' + T('Übertrag aus dem Vormonat') : ''), hh(ges));
+        K.row(T('Davon genutzt (aus dem Paket)'), hh(Math.min(ko.used, ges)));
+        K.row(T('Noch frei im Paket'), hh(Math.max(0, ges - ko.used)));
+        if (ko.used > ges) K.row(T('Zusatzstunden über dem Paket (werden extra berechnet)'), hh(ko.used - ges), true);
+      } else K.row(T('Stunden nach Aufwand'), hh(ko.used), true);
+      if (ko.fest) K.row(T('Stunden für Festpreis-Aufträge (separat)'), hh(ko.fest));
+      K.abstand(10);
+      K.text('ClearDesk · www.cleardesk-service.de · ' + MAIL, { size: 9, color: K.grey });
+      var bytes = await K.bytes();
+      pdfSpeichern(bytes, 'ClearDesk_' + dateiName(T('Stundennachweis')) + '_' + dateiName(k.firma || k.email) + '_' + ymd(mStart(off)).slice(0, 7) + '.pdf');
+    } catch (e) { setLang(alt); b.disabled = false; b.textContent = txt; return fail(e); }
+    setLang(alt); b.disabled = false; b.textContent = txt;
+  }
+
+  async function historiePdf(k, items, zeiten, msgs) {
+    var K = await pdfBau('Auftragshistorie'), text = K.text, band = K.band, row = K.row, grey = K.grey;
+    var LB = LBL, hs = hh, d = dt;
+    var eu = function (n) { return n.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' €'; };
     text(k.firma || k.email, { size: 14, bold: true });
     text(k.email + ' · Kunde seit ' + d(k.created_at) + ' · erstellt am ' + d(new Date().toISOString()), { color: grey });
     var kv = V(k, 0), vt = kv.vertrag === 'aufwand' ? 'Abrechnung nach Aufwand' : kv.vertrag === 'projekt' ? 'Einzelauftrag: ' + (kv.projekt_name || '-') : 'Monatspaket ' + kv.paket_std + ' Stunden';
@@ -629,7 +904,8 @@
     if (!items.length) text('Keine Vorgänge.', { color: grey });
     items.slice().sort(function (a, b) { return a.created_at.localeCompare(b.created_at); }).forEach(function (i) {
       var mins = zeiten.filter(function (z) { return z.item_id === i.id; }).reduce(function (a, z) { return a + z.minuten; }, 0);
-      row(d(i.created_at) + ' · ' + i.art + ' · #' + i.id + '\n' + i.titel + (i.antwort ? '\nClearDesk: ' + i.antwort : '') + (i.kunde_notiz ? '\nKunde: ' + i.kunde_notiz : '') +
+      row(d(i.created_at) + ' · ' + i.art + ' · #' + i.id + '\n' + i.titel + (i.frist ? '\nFrist: ' + dtag(i.frist) : '') +
+        msgs.filter(function (m) { return m.item_id === i.id; }).map(function (m) { return '\n' + (m.von === 'cd' ? 'ClearDesk' : 'Kunde') + ' (' + d(m.created_at) + '): ' + m.text; }).join('') +
         (i.festpreis ? '\nFestpreis: ' + (i.fp_leistung || '') + (i.fp_betrag != null ? ' - ' + eu(+i.fp_betrag) : '') : ''),
         (LB[i.status] || i.status) + (mins ? ' · ' + hs(mins) : ''));
     });
@@ -650,20 +926,16 @@
     if (!fps.length) text('Keine.', { color: grey });
     fps.forEach(function (i) { row(d(i.created_at) + ' · ' + (i.fp_leistung || i.titel) + ' (' + (LB[i.status] || i.status) + ')', i.fp_betrag != null ? eu(+i.fp_betrag) + ' netto' : '-'); });
     if (fps.length) row('Summe Festpreise', eu(fps.reduce(function (a, i) { return a + (+i.fp_betrag || 0); }, 0)) + ' netto', true);
-    y -= 10;
+    K.abstand(10);
     text('Interne Sicherung vor dem Löschen des Kundenzugangs. Maßgeblich für Beträge sind die Rechnungen von ClearDesk.', { size: 9, color: grey });
     text('ClearDesk · www.cleardesk-service.de · ' + MAIL, { size: 9, color: grey });
-    return await pdf.save();
+    return await K.bytes();
   }
   async function sichereKunde(k) {
-    var ri = await sb.from('items').select('*').eq('client_id', k.id);
-    var rz = await sb.from('zeiten').select('*').eq('client_id', k.id);
-    if (ri.error || rz.error) throw new Error((ri.error || rz.error).message);
-    var bytes = await historiePdf(k, ri.data || [], rz.data || []);
-    var name = 'ClearDesk_Auftragshistorie_' + String(k.firma || k.email || 'Kunde').replace(/[^A-Za-z0-9ÄÖÜäöüß]+/g, '_') + '_' + new Date().toISOString().slice(0, 10) + '.pdf';
-    var url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
-    var a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
-    setTimeout(function () { URL.revokeObjectURL(url); }, 60000);
+    var r = await Promise.all(['items', 'zeiten', 'nachrichten'].map(function (t) { return sb.from(t).select('*').eq('client_id', k.id).order('id'); }));
+    r.forEach(function (x) { if (x.error) throw new Error(x.error.message); });
+    var name = 'ClearDesk_Auftragshistorie_' + dateiName(k.firma || k.email) + '_' + ymd(new Date()) + '.pdf';
+    pdfSpeichern(await historiePdf(k, r[0].data, r[1].data, r[2].data), name);
     return name;
   }
 
@@ -674,8 +946,13 @@
     var u = session ? session.user : null;
     var changed = (u && u.id) !== (S.user && S.user.id);
     S.user = u;
-    if (!u) { S.me = null; S.items = []; S.zeiten = []; S.kunden = []; render(); return; }
-    if (changed) setTimeout(load, 0); else render();
+    if (!u) {
+      Object.assign(S, { me: null, items: [], zeiten: [], msgs: [], kunden: [], vertraege: [], drafts: {}, faktoren: [], enr: null, doc: null, mfa: false, sig: '', note: '', banner: '', tab: 'senden', filter: 'offen', off: 0, openK: null, openInv: false });
+      if (gemerkt()) setLang(gemerkt());
+      render(); return;
+    }
+    // Gleicher Nutzer (z. B. Rückkehr in die App oder erneuerter Zugangsschlüssel): nichts neu zeichnen, sonst wäre Getipptes weg
+    if (changed) setTimeout(load, 0); else if (ev === 'PASSWORD_RECOVERY') render();
   });
   sb.auth.getSession().then(function (r) { if (!r.data.session) render(); }).catch(fail);
 

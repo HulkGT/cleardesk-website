@@ -25,7 +25,7 @@ const clean = (s: string) =>
     .replace(/[„“”]/g, '"').replace(/[‚‘’]/g, "'").replace(/[–—]/g, "-").replace(/…/g, "...")
     .replace(/[^\x20-\x7E -ÿ€šžŠŽ\n]/g, "?");
 
-async function makePdf(k: any, items: any[], zeiten: any[]) {
+async function makePdf(k: any, items: any[], zeiten: any[], msgs: any[]) {
   const pdf = await PDFDocument.create();
   const f = await pdf.embedFont(StandardFonts.Helvetica);
   const fb = await pdf.embedFont(StandardFonts.HelveticaBold);
@@ -89,7 +89,8 @@ async function makePdf(k: any, items: any[], zeiten: any[]) {
   if (!items.length) text("Keine Vorgänge.", { color: grey });
   for (const i of [...items].sort((a, b) => a.created_at.localeCompare(b.created_at))) {
     const mins = zeiten.filter((z) => z.item_id === i.id).reduce((a, z) => a + z.minuten, 0);
-    row(`${d(i.created_at)} · ${i.art} · #${i.id}\n${i.titel}` + (i.antwort ? `\nClearDesk: ${i.antwort}` : "") +
+    row(`${d(i.created_at)} · ${i.art} · #${i.id}\n${i.titel}` + (i.frist ? `\nFrist: ${d(i.frist + "T12:00:00")}` : "") +
+      msgs.filter((m) => m.item_id === i.id).sort((a, b) => a.id - b.id).map((m) => `\n${m.von === "cd" ? "ClearDesk" : "Kunde"} (${d(m.created_at)}): ${m.text}`).join("") +
       (i.festpreis ? `\nFestpreis: ${i.fp_leistung || ""}${i.fp_betrag != null ? " - " + eur(+i.fp_betrag) : ""}` : ""),
       `${LBL[i.status] ?? i.status}${mins ? " · " + hh(mins) : ""}`);
   }
@@ -141,6 +142,9 @@ Deno.serve(async (req) => {
     if (!who?.user) return json({ error: "Nicht angemeldet" }, 401);
     const { data: me } = await admin.from("profiles").select("is_admin").eq("id", who.user.id).single();
     if (!me?.is_admin) return json({ error: "Keine Berechtigung" }, 403);
+    // Zwei-Faktor: Ist ein zweiter Faktor eingerichtet, muss die Anmeldung mit Code erfolgt sein
+    const aal = JSON.parse(atob(token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))).aal;
+    if ((who.user.factors ?? []).some((f: any) => f.status === "verified") && aal !== "aal2") return json({ error: "Bitte mit Zwei-Faktor-Code anmelden" }, 403);
 
     const pass = Deno.env.get("SMTP_PASS");
     if (!pass) return json({ error: "Secret SMTP_PASS fehlt in Supabase (Edge Functions → Secrets)." }, 500);
@@ -152,7 +156,9 @@ Deno.serve(async (req) => {
     const { data: items } = await admin.from("items").select("*").eq("client_id", client_id);
     const { data: zeiten } = await admin.from("zeiten").select("*").eq("client_id", client_id);
 
-    const bytes = await makePdf(k, items ?? [], zeiten ?? []);
+    const { data: msgs } = await admin.from("nachrichten").select("*").eq("client_id", client_id);
+
+    const bytes = await makePdf(k, items ?? [], zeiten ?? [], msgs ?? []);
     const name = "ClearDesk_Auftragshistorie_" + clean(k.firma || "Kunde").replace(/[^A-Za-z0-9]+/g, "_") + ".pdf";
 
     const tr = nodemailer.createTransport({ host: "smtp.ionos.de", port: 465, secure: true, auth: { user: MAIL, pass } });

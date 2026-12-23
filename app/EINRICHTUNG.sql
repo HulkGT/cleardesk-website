@@ -1,6 +1,6 @@
 -- ClearDesk Kunden-App: Einrichtung der Datenbank (einmal im Supabase SQL Editor ausführen)
--- Gespeichert werden nur: Name/Firma, Paketgröße, Vorgänge (Art, Kurzbeschreibung, Status,
--- Rückfragen/Antworten) und gebuchte Zeiten. Keine Dokumente, keine Belege.
+-- Gespeichert werden nur: Name/Firma, Paketgröße, Sprache, Vorgänge (Art, Kurzbeschreibung, Status,
+-- Frist, Nachrichten) und gebuchte Zeiten. Keine Dokumente, keine Belege.
 
 -- 1) Kundenprofile -------------------------------------------------------
 create table if not exists public.profiles (
@@ -143,7 +143,7 @@ alter table public.items add column if not exists festpreis boolean not null def
 alter table public.items add column if not exists fp_leistung text not null default '';
 alter table public.items add column if not exists fp_betrag numeric(10,2);
 
--- 10) Preise je Kunde (Nachtrag 06.12.2026), leer = Standard (10 Std. 420 €, 20 Std. 800 €, Stundensatz 45 €)
+-- 10) Preise je Kunde (Nachtrag 06.12.2026), leer = Standard (10 Std. 360 €, 20 Std. 680 €, Stundensatz 38 €)
 alter table public.profiles add column if not exists monatspreis numeric(10,2);
 alter table public.profiles add column if not exists stundensatz numeric(10,2);
 
@@ -237,3 +237,119 @@ begin
 end $$;
 revoke all on function public.kunde_loeschen(uuid) from public, anon;
 grant execute on function public.kunde_loeschen(uuid) to authenticated;
+
+-- 16) Nachrichtenverlauf, Fristen, Sprache, E-Mail-Meldungen, Zwei-Faktor (Nachtrag 23.12.2026)
+
+-- a) Neue Felder
+alter table public.items    add column if not exists frist date;                               -- "Bis wann?", vom Kunden oder von ClearDesk
+alter table public.items    add column if not exists kunde_neu boolean not null default false; -- neue Nachricht vom Kunden, noch nicht bearbeitet
+alter table public.profiles add column if not exists sprache text not null default 'de';
+alter table public.profiles drop constraint if exists profiles_sprache_check;
+alter table public.profiles add constraint profiles_sprache_check check (sprache in ('de','hr'));
+
+-- b) Zwei-Faktor: Wer einen zweiten Faktor eingerichtet hat, ist nur MIT Code Admin
+create or replace function public.is_admin()
+returns boolean language sql stable security definer set search_path = '' as $$
+  select coalesce((select p.is_admin from public.profiles p where p.id = (select auth.uid())), false)
+     and ( coalesce((select auth.jwt()) ->> 'aal', 'aal1') = 'aal2'
+           or not exists (select 1 from auth.mfa_factors f where f.user_id = (select auth.uid()) and f.status = 'verified') )
+$$;
+revoke all on function public.is_admin() from public, anon;
+grant execute on function public.is_admin() to authenticated, service_role;
+
+-- c) Nachrichten je Vorgang (vollständiger Verlauf, nichts wird überschrieben)
+create table if not exists public.nachrichten (
+  id         bigint generated always as identity primary key,
+  item_id    bigint not null references public.items(id) on delete cascade,
+  client_id  uuid not null references public.profiles(id) on delete cascade,
+  von        text not null check (von in ('cd','kunde')),
+  text       text not null check (char_length(text) between 1 and 2000),
+  created_at timestamptz not null default now()
+);
+create index if not exists nachrichten_item_idx on public.nachrichten(item_id, id);
+create index if not exists nachrichten_client_idx on public.nachrichten(client_id, id);
+alter table public.nachrichten enable row level security;
+revoke all on public.nachrichten from anon, authenticated;
+grant select on public.nachrichten to authenticated;   -- geschrieben wird nur über die Funktionen unten
+grant all on public.nachrichten to service_role;
+drop policy if exists "nachrichten lesen" on public.nachrichten;
+create policy "nachrichten lesen" on public.nachrichten for select to authenticated
+  using ((client_id = (select auth.uid()) and public.ist_aktiv()) or public.is_admin());
+
+-- d) Warteschlange für E-Mail-Meldungen (nur für die Server-Funktion "benachrichtigen")
+create table if not exists public.meldungen (
+  id          bigint generated always as identity primary key,
+  item_id     bigint not null references public.items(id) on delete cascade,
+  client_id   uuid not null references public.profiles(id) on delete cascade,
+  an          text not null check (an in ('cd','kunde')),
+  art         text not null check (art in ('neu','nachricht','frage','erledigt')),
+  created_at  timestamptz not null default now(),
+  gesendet_at timestamptz,
+  versuche    integer not null default 0,
+  fehler      text not null default ''
+);
+create index if not exists meldungen_offen_idx on public.meldungen(client_id) where gesendet_at is null;
+alter table public.meldungen enable row level security;
+revoke all on public.meldungen from anon, authenticated;
+grant all on public.meldungen to service_role;
+
+-- Neue Aufgabe vom Kunden selbst -> Meldung an ClearDesk (nicht, wenn ClearDesk sie anlegt)
+create or replace function public.item_gemeldet()
+returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  if new.client_id = auth.uid() then
+    insert into public.meldungen (item_id, client_id, an, art) values (new.id, new.client_id, 'cd', 'neu');
+  end if;
+  return new;
+end $$;
+revoke all on function public.item_gemeldet() from public, anon, authenticated;
+drop trigger if exists items_meldung on public.items;
+create trigger items_meldung after insert on public.items for each row execute function public.item_gemeldet();
+
+-- e) Kunde schreibt zu einem eigenen, noch offenen Vorgang (ersetzt kunde_antwortet)
+create or replace function public.kunde_schreibt(p_item bigint, p_text text)
+returns void language plpgsql security definer set search_path = '' as $$
+declare t text := btrim(coalesce(p_text, ''));
+begin
+  if not public.ist_aktiv() then raise exception 'Zugang gesperrt'; end if;
+  if char_length(t) not between 1 and 2000 then raise exception 'Text fehlt oder ist zu lang'; end if;
+  update public.items
+     set status = case when status = 'frage' then 'arb' else status end, kunde_neu = true, updated_at = now()
+   where id = p_item and client_id = auth.uid() and status <> 'ok';
+  if not found then raise exception 'Vorgang nicht gefunden oder schon erledigt'; end if;
+  insert into public.nachrichten (item_id, client_id, von, text) values (p_item, auth.uid(), 'kunde', t);
+  insert into public.meldungen (item_id, client_id, an, art) values (p_item, auth.uid(), 'cd', 'nachricht');
+end $$;
+revoke all on function public.kunde_schreibt(bigint, text) from public, anon;
+grant execute on function public.kunde_schreibt(bigint, text) to authenticated;
+drop function if exists public.kunde_antwortet(bigint, text);
+
+-- f) ClearDesk schreibt: 'info' (Status bleibt), 'frage' oder 'ok' (Text bei 'ok' freiwillig)
+create or replace function public.cd_schreibt(p_item bigint, p_text text, p_art text)
+returns void language plpgsql security definer set search_path = '' as $$
+declare t text := btrim(coalesce(p_text, '')); k uuid;
+begin
+  if not public.is_admin() then raise exception 'Nur für ClearDesk erlaubt'; end if;
+  if p_art is null or p_art not in ('info','frage','ok') then raise exception 'Unbekannte Art'; end if;
+  if char_length(t) > 2000 or (t = '' and p_art <> 'ok') then raise exception 'Text fehlt oder ist zu lang'; end if;
+  update public.items
+     set status = case p_art when 'info' then (case when status = 'neu' then 'arb' else status end) else p_art end,
+         kunde_neu = false, updated_at = now()
+   where id = p_item returning client_id into k;
+  if k is null then raise exception 'Vorgang nicht gefunden'; end if;
+  if t <> '' then insert into public.nachrichten (item_id, client_id, von, text) values (p_item, k, 'cd', t); end if;
+  insert into public.meldungen (item_id, client_id, an, art)
+    values (p_item, k, 'kunde', case p_art when 'info' then 'nachricht' when 'ok' then 'erledigt' else 'frage' end);
+end $$;
+revoke all on function public.cd_schreibt(bigint, text, text) from public, anon;
+grant execute on function public.cd_schreibt(bigint, text, text) to authenticated;
+
+-- g) Kunde wählt seine Sprache selbst (nur dieses eine Feld)
+create or replace function public.sprache_setzen(p_sprache text)
+returns void language plpgsql security definer set search_path = '' as $$
+begin
+  if p_sprache is null or p_sprache not in ('de','hr') then raise exception 'Unbekannte Sprache'; end if;
+  update public.profiles set sprache = p_sprache where id = auth.uid();
+end $$;
+revoke all on function public.sprache_setzen(text) from public, anon;
+grant execute on function public.sprache_setzen(text) to authenticated;

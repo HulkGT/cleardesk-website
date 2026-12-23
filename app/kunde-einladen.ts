@@ -28,6 +28,9 @@ Deno.serve(async (req) => {
     if (!who?.user) return json({ error: "Nicht angemeldet" }, 401);
     const { data: me } = await admin.from("profiles").select("is_admin").eq("id", who.user.id).single();
     if (!me?.is_admin) return json({ error: "Keine Berechtigung" }, 403);
+    // Zwei-Faktor: Ist ein zweiter Faktor eingerichtet, muss die Anmeldung mit Code erfolgt sein
+    const aal = JSON.parse(atob(token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))).aal;
+    if ((who.user.factors ?? []).some((f: any) => f.status === "verified") && aal !== "aal2") return json({ error: "Bitte mit Zwei-Faktor-Code anmelden" }, 403);
 
     // Eingaben prüfen
     const b = await req.json();
