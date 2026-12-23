@@ -43,16 +43,20 @@ function mailKunde(m: any, i: any, k: any) {
       nachricht: [`Nova poruka od ClearDeska (predmet #${i.id})`, `u korisničkom području čeka Vas nova poruka o predmetu #${i.id}.`],
       erledigt: [`Završeno: Vaš predmet #${i.id}`, `Vaš predmet #${i.id} je završen. Pojedinosti možete vidjeti u korisničkom području.`],
     },
+    en: {
+      frage: [`ClearDesk has a question (task #${i.id})`, `ClearDesk has a question about your task #${i.id}. Please reply in the client area so that work can continue.`],
+      nachricht: [`New message from ClearDesk (task #${i.id})`, `There is a new message about your task #${i.id} in the client area.`],
+      erledigt: [`Done: your task #${i.id}`, `Your task #${i.id} is done. You can find the details in the client area.`],
+    },
   };
-  const hr = k.sprache === "hr";
-  const [subject, satz] = (hr ? T.hr : T.de)[m.art] ?? (hr ? T.hr : T.de).nachricht;
+  const l = T[k.sprache] ? k.sprache : "de";
+  const [subject, satz] = T[l][m.art] ?? T[l].nachricht;
+  const [gruss, ende] = ({ de: ["Guten Tag,", "Viele Grüße"], hr: ["Poštovani,", "Srdačan pozdrav"], en: ["Hello,", "Kind regards"] } as Record<string, string[]>)[l];
   return {
     to: k.email,
     replyTo: MAIL,
     subject,
-    text: hr
-      ? `Poštovani,\n\n${satz}\n\n${APP_URL}\n\nSrdačan pozdrav\nClearDesk\nwww.cleardesk-service.de`
-      : `Guten Tag,\n\n${satz}\n\n${APP_URL}\n\nViele Grüße\nClearDesk\nwww.cleardesk-service.de`,
+    text: `${gruss}\n\n${satz}\n\n${APP_URL}\n\n${ende}\nClearDesk\nwww.cleardesk-service.de`,
   };
 }
 

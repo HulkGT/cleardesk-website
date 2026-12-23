@@ -353,3 +353,32 @@ begin
 end $$;
 revoke all on function public.sprache_setzen(text) from public, anon;
 grant execute on function public.sprache_setzen(text) to authenticated;
+
+-- 17) Englisch, Land und USt-IdNr., eigene Zugangs-E-Mails (Nachtrag 24.12.2026)
+alter table public.profiles drop constraint if exists profiles_sprache_check;
+alter table public.profiles add constraint profiles_sprache_check check (sprache in ('de','hr','en'));
+create or replace function public.sprache_setzen(p_sprache text)
+returns void language plpgsql security definer set search_path = '' as $$
+begin
+  if p_sprache is null or p_sprache not in ('de','hr','en') then raise exception 'Unbekannte Sprache'; end if;
+  update public.profiles set sprache = p_sprache where id = auth.uid();
+end $$;
+
+-- Land (ISO-Kürzel, XX = anderes Land) und USt-IdNr. bestimmen den Steuersatz in der Rechnungsvorschau
+alter table public.profiles add column if not exists land text not null default 'DE';
+alter table public.profiles add column if not exists ust_id text not null default '';
+alter table public.profiles drop constraint if exists profiles_land_check;
+alter table public.profiles add constraint profiles_land_check check (land ~ '^[A-Z]{2}$');
+alter table public.profiles drop constraint if exists profiles_ust_id_check;
+alter table public.profiles add constraint profiles_ust_id_check check (ust_id ~ '^([A-Z]{2}[A-Z0-9+*]{2,12})?$');
+
+-- "Passwort vergessen": Zähler gegen Missbrauch (nur für die Server-Funktion "passwort-link")
+create table if not exists public.pw_anfragen (
+  id      bigint generated always as identity primary key,
+  user_id uuid not null references public.profiles(id) on delete cascade,
+  at      timestamptz not null default now()
+);
+create index if not exists pw_anfragen_idx on public.pw_anfragen(at);
+alter table public.pw_anfragen enable row level security;
+revoke all on public.pw_anfragen from anon, authenticated;
+grant all on public.pw_anfragen to service_role;
