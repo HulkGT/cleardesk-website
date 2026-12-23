@@ -61,7 +61,8 @@
   //   Deutschland 19 % · EU-Land mit USt-IdNr. 0 % (Steuerschuld beim Kunden) · EU ohne USt-IdNr. 19 % · Nicht-EU 0 %
   var EU = ['HR', 'AT', 'BE', 'BG', 'CY', 'CZ', 'DK', 'EE', 'ES', 'FI', 'FR', 'GR', 'HU', 'IE', 'IT', 'LT', 'LU', 'LV', 'MT', 'NL', 'PL', 'PT', 'RO', 'SE', 'SI', 'SK'];
   var DRITT = ['CH', 'BA', 'RS', 'ME', 'MK', 'GB', 'US', 'XX'];
-  function landName(c) { if (c === 'XX') return T('Anderes Land'); try { return new Intl.DisplayNames([loc()], { type: 'region' }).of(c); } catch (e) { return c; } }
+  var LN = {};
+  function landName(c) { if (c === 'XX') return T('Anderes Land'); try { return (LN[LANG] = LN[LANG] || new Intl.DisplayNames([loc()], { type: 'region' })).of(c); } catch (e) { return c; } }
   function ust(k) {
     var l = k.land || 'DE';
     if (l === 'DE') return { satz: 0.19, art: 'de' };
@@ -264,6 +265,12 @@
     if (S.tab === 'kunden' && !tippt()) render();
   }
   // Beim Zurückkommen in die App und alle 2 Minuten nachsehen, ob es etwas Neues gibt
+  document.addEventListener('toggle', function (e) {
+    var d = e.target; if (!d.open || !d.closest || !d.closest('#pane')) return;
+    if (d.matches('.auf')) ladePdfLib().catch(function () {});
+    var r = d.getBoundingClientRect(); // geöffneter Inhalt liegt (teilweise) unter dem Bildschirmrand
+    if (r.bottom > innerHeight - 8 && r.top > 80) window.scrollBy({ top: Math.min(r.top - 70, r.bottom - innerHeight + 24), behavior: 'smooth' });
+  }, true);
   document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible' && Date.now() - S.last > 15000) load(true); });
   setInterval(function () { if (document.visibilityState === 'visible') load(true); }, 120000);
 
@@ -410,8 +417,8 @@
     var tabs = S.me.is_admin
       ? [['eingang', 'Eingang'], ['kunden', 'Kunden']]
       : [['senden', T('Senden')], ['vorgaenge', T('Vorgänge')], ['stunden', T('Stunden')]];
-    var h = instHtml() + (S.banner ? '<div class="banner" role="alert">' + esc(S.banner) + '</div>' : '') +
-      (S.note ? '<div class="okm" role="status" style="margin-bottom:12px">' + esc(S.note) + '</div>' : '') +
+    var h = instHtml() + (S.banner ? '<div class="banner fest" role="alert">' + esc(S.banner) + '</div>' : '') +
+      (S.note ? '<div class="okm fest" role="status">' + esc(S.note) + '</div>' : '') +
       '<div class="tabs" role="tablist">' + tabs.map(function (t) {
         var badge = (t[0] === 'vorgaenge' && S.items.some(function (i) { return i.status === 'frage'; })) ||
                     (t[0] === 'eingang' && S.items.some(function (i) { return i.status === 'neu' || i.kunde_neu; })) ? ' ●' : '';
@@ -701,7 +708,7 @@
             '<div><div class="sech">Gebuchte Festpreis-Leistungen</div>' + (fpRows ? '<table class="tbl">' + fpRows + '</table>' : '<p class="m">Keine.</p>') + '</div>' +
             abrHtml(k, 0).replace('<div class="card">', '<div>') +
             '<button class="btn2" data-show="' + k.id + '">Vorgänge dieses Kunden ansehen</button>' +
-            '<details><summary class="m" style="cursor:pointer">Vertrag und Zugang ändern</summary><div style="display:grid;gap:10px;margin-top:10px">' +
+            '<details class="auf"><summary>Vertrag und Zugang ändern</summary><div style="display:grid;gap:10px;margin-top:10px">' +
             '<div class="sech">Vertrag ändern</div>' +
             '<label>Neuer Vertrag<select data-vp>' + [['m10', 'Monatspaket 10 Std. – 360 €/Monat'], ['m20', 'Monatspaket 20 Std. – 680 €/Monat'], ['mx', 'Monatspaket mit eigener Stundenzahl'], ['aufwand', 'Nach Aufwand'], ['projekt', 'Nur Einzelleistungen']]
               .map(function (o) { var sel = (o[0] === 'm10' && v === 'monat' && kv0.paket_std === 10) || (o[0] === 'm20' && v === 'monat' && kv0.paket_std === 20) || (o[0] === 'mx' && v === 'monat' && kv0.paket_std !== 10 && kv0.paket_std !== 20) || o[0] === v;
@@ -723,7 +730,7 @@
             (k.aktiv ? '<div class="sech">Zugangslink</div><p class="m">Link abgelaufen oder Passwort vergessen? Der Kunde bekommt eine neue E-Mail in seiner Sprache.</p><button class="btn2" data-klink="' + k.id + '">Zugangslink schicken</button>' : '') +
             '<div class="sech" style="background:#7a1f16;border-left-color:#f3c7c1">Kunde löschen</div>' +
             '<p class="m">Zuerst wird die komplette Auftragshistorie (Vorgänge, Stunden, Festpreise) als PDF auf diesem Gerät gespeichert. Erst danach können Sie löschen. Gelöscht werden Zugang, Vorgänge, Zeiten und Verträge – endgültig. Für ein Vertragsende besser „gesperrt“ wählen.</p>' +
-            '<button class="btn2" style="border-color:#a3261b;color:#a3261b" data-kdel="' + k.id + '">PDF sichern und Kunde löschen</button></div></details></div></details>';
+            '<button class="btn2" style="border-color:#a3261b;color:#a3261b" data-kdel="' + k.id + '">PDF sichern und Kunde löschen</button><div data-kbox></div></div></details></div></details>';
         }).join('');
       })() + mfaHtml();
     if (S.enr) document.getElementById('qr').src = S.enr.qr;
@@ -748,25 +755,34 @@
       if (mf) return mfaKlick(mf);
       var kl = e.target.closest('[data-klink]');
       if (kl) {
-        kl.disabled = true;
+        kl.disabled = true; kl.classList.add('laeuft'); kl.textContent = 'Wird geschickt …';
         var rl = await sb.functions.invoke('kunde-einladen', { body: { nochmal: true, client_id: kl.dataset.klink } }), ml = '';
         if (rl.error) { try { ml = (await rl.error.context.json()).error; } catch (x) { ml = rl.error.message; } } else ml = rl.data.warnung || '';
-        kl.disabled = false; kl.textContent = ml ? 'Nicht geschickt: ' + ml : 'Geschickt ✓'; return;
+        kl.disabled = false; kl.classList.remove('laeuft'); kl.textContent = ml ? 'Nicht geschickt: ' + ml : 'Geschickt ✓'; return;
       }
       var kd = e.target.closest('[data-kdel]');
       if (kd) {
         var kk = S.kunden.find(function (x) { return x.id === kd.dataset.kdel; }) || {};
-        if (kd.dataset.sure !== '1') {
-          kd.disabled = true; kd.textContent = 'PDF wird erstellt …';
-          try { var pn = await sichereKunde(kk); }
-          catch (x) { kd.disabled = false; kd.textContent = 'PDF sichern und Kunde löschen'; S.note = ''; return fail(new Error('PDF konnte nicht erstellt werden: ' + x.message + ' – nichts gelöscht.')); }
-          kd.disabled = false; kd.dataset.sure = '1';
-          kd.textContent = 'PDF „' + pn + '“ gespeichert. Jetzt „' + (kk.firma || kk.email) + '“ endgültig löschen?';
-          kd.style.background = '#a3261b'; kd.style.color = '#fff'; return;
-        }
-        kd.disabled = true;
-        var rk = await sb.rpc('kunde_loeschen', { kunde: kd.dataset.kdel });
-        if (rk.error) { kd.disabled = false; return fail(rk.error); }
+        kd.disabled = true; kd.classList.add('laeuft'); kd.textContent = 'PDF wird erstellt, bitte kurz warten …';
+        try { var pn = await sichereKunde(kk); }
+        catch (x) { kd.disabled = false; kd.classList.remove('laeuft'); kd.textContent = 'PDF sichern und Kunde löschen'; S.note = ''; return fail(new Error('PDF konnte nicht erstellt werden: ' + x.message + ' – nichts gelöscht.')); }
+        kd.classList.add('hidden');
+        var kb = kd.parentNode.querySelector('[data-kbox]');
+        kb.innerHTML = '<div class="frage"><b>Schritt 2 von 2: „' + esc(kk.firma || kk.email) + '“ endgültig löschen?</b><span class="m">Das PDF „' + esc(pn) + '“ liegt in deinen Downloads. Das Löschen kann nicht rückgängig gemacht werden.</span>' +
+          '<div class="act"><button class="btn2" data-kab="1">Abbrechen</button><button class="btn" style="background:#a3261b" data-kja="' + kk.id + '">Ja, endgültig löschen</button></div></div>';
+        kb.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+        return;
+      }
+      if (e.target.closest('[data-kab]')) {
+        var bx = e.target.closest('[data-kbox]'), kv = bx.parentNode.querySelector('[data-kdel]');
+        bx.innerHTML = ''; kv.disabled = false; kv.classList.remove('hidden', 'laeuft'); kv.textContent = 'PDF sichern und Kunde löschen'; return;
+      }
+      var kj = e.target.closest('[data-kja]');
+      if (kj) {
+        var kk = S.kunden.find(function (x) { return x.id === kj.dataset.kja; }) || {};
+        kj.disabled = true; kj.classList.add('laeuft'); kj.textContent = 'Wird gelöscht …';
+        var rk = await sb.rpc('kunde_loeschen', { kunde: kj.dataset.kja });
+        if (rk.error) { kj.disabled = false; kj.classList.remove('laeuft'); kj.textContent = 'Ja, endgültig löschen'; return fail(rk.error); }
         S.openK = null; S.note = 'Kunde „' + (kk.firma || kk.email) + '“ wurde gelöscht.'; load(); return;
       }
       if (e.target.id === 'ninv') {

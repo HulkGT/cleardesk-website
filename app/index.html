@@ -110,6 +110,18 @@ a.btn,a.btn2,a.gold{display:inline-flex;align-items:center;justify-content:cente
 .bub{overflow-wrap:anywhere}.vg-t{overflow-wrap:anywhere}
 input[type=date]{border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:#fff;color:var(--ink);min-height:44px;width:100%;max-width:220px;font:inherit}
 .box-d a.btn{background:#6b4f12;color:#fff}
+/* Rückmeldung beim Klicken */
+button,summary,a.btn,a.btn2{touch-action:manipulation}
+button:not(:disabled):active,a.btn:active,a.btn2:active,summary:active{transform:scale(.98);filter:brightness(.92)}
+button:disabled{cursor:progress}
+.laeuft{opacity:1!important}.laeuft::before{content:"";display:inline-block;width:14px;height:14px;margin-right:8px;vertical-align:-2px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:dreh .8s linear infinite}
+@keyframes dreh{to{transform:rotate(360deg)}}
+.fest{position:sticky;top:8px;z-index:20;margin-bottom:12px;box-shadow:0 3px 12px rgba(27,36,34,.22)}
+details.auf>summary{list-style:none;cursor:pointer;min-height:44px;display:flex;align-items:center;justify-content:space-between;border:1px solid var(--line);border-radius:10px;padding:0 16px;font-weight:600;background:#fff}
+details.auf>summary::-webkit-details-marker{display:none}details.auf>summary::after{content:"▾";color:var(--mut)}details.auf[open]>summary::after{content:"▴"}
+.vg details>summary{min-height:40px;display:list-item;padding:8px 0}
+.frage{display:grid;gap:10px;background:#fdf1ef;border:2px solid #a3261b;border-radius:12px;padding:12px 14px}
+@media (prefers-reduced-motion:reduce){.laeuft::before{animation-duration:3s}}
 </style>
 </head>
 <body>
@@ -123,6 +135,6 @@ input[type=date]{border:1px solid var(--line);border-radius:10px;padding:10px 12
 <script src="config.js?v=20"></script>
 <script src="lang-hr.js?v=2"></script>
 <script src="lang-en.js?v=1"></script>
-<script src="app.js?v=26"></script>
+<script src="app.js?v=27"></script>
 </body>
 </html>
