@@ -2,6 +2,7 @@
    Dokumente werden NICHT hier gespeichert, sondern per E-Mail geschickt. */
 (function () {
   'use strict';
+  if (location.protocol === 'http:' && /(^|\.)cleardesk-service\.de$/.test(location.hostname)) return; // index.html leitet gerade auf https um
   var CFG = window.CD_CFG || {};
   var MAIL = CFG.mail || 'info@cleardesk-service.de';
   var $app = document.getElementById('app');

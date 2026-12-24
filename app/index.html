@@ -2,6 +2,8 @@
 <html lang="de">
 <head>
 <meta charset="utf-8">
+<script>/* Nur verschlüsselt: unverschlüsselte Aufrufe sofort umleiten und dort gespeicherte Anmeldung löschen */
+if(location.protocol==='http:'&&/(^|\.)cleardesk-service\.de$/.test(location.hostname)){try{localStorage.clear()}catch(e){}location.replace('https://www.cleardesk-service.de'+location.pathname+location.search+location.hash)}</script>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex, nofollow">
 <title>Mein ClearDesk</title>
@@ -136,6 +138,6 @@ details.auf>summary::-webkit-details-marker{display:none}details.auf>summary::af
 <script src="config.js?v=20"></script>
 <script src="lang-hr.js?v=3"></script>
 <script src="lang-en.js?v=2"></script>
-<script src="app.js?v=28"></script>
+<script src="app.js?v=29"></script>
 </body>
 </html>
