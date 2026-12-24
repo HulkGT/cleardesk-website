@@ -172,7 +172,7 @@ window.CD_EN = {
   'Keine Vorgänge.': 'No tasks.',
   'Stunden je Monat': 'Hours per month',
   'Keine Zeiten gebucht.': 'No hours recorded.',
-  'Leistungen zum Festpreis': 'Fixed-price services',
+  'Leistungen mit eigenem Preis': 'Services with a separate price',
   'Diese Übersicht dient Ihren Unterlagen. Maßgeblich für Beträge sind die Rechnungen von ClearDesk.': 'This overview is for your records. For amounts, the invoices from ClearDesk are decisive.',
 
   // Leistungen
@@ -183,5 +183,9 @@ window.CD_EN = {
   'Gründungspaket „Firma in Deutschland starten“': 'Start-up package “Starting a business in Germany”',
   'Einzelnes Schreiben (bis 1 Seite)': 'Single letter (up to 1 page)',
   'Excel-Liste aufräumen': 'Excel list clean-up',
+  'Excel-Arbeiten': 'Excel work',
+  'Eigener Stundensatz': 'Separate hourly rate',
+  'Stunden mit eigenem Stundensatz (separat)': 'Hours at a separate hourly rate',
+  'Mitgenommene Stunden werden zuerst verbraucht und verfallen am Ende des Folgemonats.': 'Carried-over hours are used first and expire at the end of that month.',
   'Sonstiges (eigener Preis)': 'Other (agreed price)'
 };

@@ -172,7 +172,7 @@ window.CD_HR = {
   'Keine Vorgänge.': 'Nema predmeta.',
   'Stunden je Monat': 'Sati po mjesecu',
   'Keine Zeiten gebucht.': 'Nema upisanih sati.',
-  'Leistungen zum Festpreis': 'Usluge s fiksnom cijenom',
+  'Leistungen mit eigenem Preis': 'Usluge sa zasebnom cijenom',
   'Diese Übersicht dient Ihren Unterlagen. Maßgeblich für Beträge sind die Rechnungen von ClearDesk.': 'Ovaj pregled služi za Vašu evidenciju. Za iznose su mjerodavni računi ClearDeska.',
 
   // Leistungen
@@ -183,5 +183,9 @@ window.CD_HR = {
   'Gründungspaket „Firma in Deutschland starten“': 'Starter paket „Otvaranje firme u Njemačkoj“',
   'Einzelnes Schreiben (bis 1 Seite)': 'Pojedinačni dopis (do jedne stranice)',
   'Excel-Liste aufräumen': 'Sređivanje Excel tablice',
+  'Excel-Arbeiten': 'Excel poslovi',
+  'Eigener Stundensatz': 'Zasebna satnica',
+  'Stunden mit eigenem Stundensatz (separat)': 'Sati po zasebnoj satnici',
+  'Mitgenommene Stunden werden zuerst verbraucht und verfallen am Ende des Folgemonats.': 'Preneseni sati troše se prvi i propadaju krajem tog mjeseca.',
   'Sonstiges (eigener Preis)': 'Ostalo (dogovorena cijena)'
 };

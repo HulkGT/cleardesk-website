@@ -382,3 +382,64 @@ create index if not exists pw_anfragen_idx on public.pw_anfragen(at);
 alter table public.pw_anfragen enable row level security;
 revoke all on public.pw_anfragen from anon, authenticated;
 grant all on public.pw_anfragen to service_role;
+
+-- 18) Vertragsbeginn, eigener Stundensatz, Monatssummen, Erledigt-Datum (Nachtrag 24.12.2026)
+
+-- a) Leistung mit eigenem Preis: 'fix' = Festpreis, 'std' = Preis je Stunde (z. B. Excel-Arbeiten ohne Monatspaket)
+alter table public.items add column if not exists fp_einheit text not null default 'fix';
+alter table public.items drop constraint if exists items_fp_einheit_check;
+alter table public.items add constraint items_fp_einheit_check check (fp_einheit in ('fix','std'));
+
+-- b) Wann wurde der Vorgang erledigt? Bestimmt den Abrechnungsmonat eines Festpreises.
+--    Wird er im selben Monat wieder geöffnet, zählt er neu. In einem späteren Monat bleibt der alte Monat stehen (Rechnung ist schon raus).
+alter table public.items add column if not exists erledigt_am timestamptz;
+update public.items set erledigt_am = updated_at where status = 'ok' and erledigt_am is null;
+create or replace function public.item_erledigt()
+returns trigger language plpgsql set search_path = '' as $$
+begin
+  if tg_op = 'INSERT' then
+    new.erledigt_am := case when new.status = 'ok' then now() end;
+  elsif new.status = 'ok' then
+    new.erledigt_am := coalesce(old.erledigt_am, now());
+  elsif to_char(old.erledigt_am at time zone 'Europe/Berlin', 'YYYY-MM') = to_char(now() at time zone 'Europe/Berlin', 'YYYY-MM') then
+    new.erledigt_am := null;
+  else
+    new.erledigt_am := old.erledigt_am;
+  end if;
+  return new;
+end $$;
+revoke all on function public.item_erledigt() from public, anon, authenticated;
+drop trigger if exists items_erledigt on public.items;
+create trigger items_erledigt before insert or update on public.items for each row execute function public.item_erledigt();
+
+-- c) Kunden dürfen auch keinen eigenen Stundensatz setzen
+drop policy if exists "items anlegen" on public.items;
+create policy "items anlegen" on public.items for insert
+  with check (
+    public.is_admin() or (
+      client_id = auth.uid() and status = 'neu' and antwort = '' and kunde_notiz = ''
+      and festpreis = false and fp_betrag is null and fp_leistung = '' and fp_einheit = 'fix'
+      and public.ist_aktiv()
+    ));
+
+-- d) Summen je Kunde und Monat: Grundlage für mitgenommene Stunden, ohne alle Buchungen laden zu müssen.
+--    security_invoker: Es gelten die Zugriffsregeln der Tabellen, jeder Kunde sieht nur seine eigenen Summen.
+create or replace view public.monatsstunden with (security_invoker = true) as
+  select z.client_id, to_char(z.tag, 'YYYY-MM') as monat,
+         case when not i.festpreis then 'normal' when i.fp_einheit = 'std' then 'extra' else 'fest' end as art,
+         sum(z.minuten)::integer as minuten
+    from public.zeiten z join public.items i on i.id = z.item_id
+   group by 1, 2, 3;
+revoke all on public.monatsstunden from anon, authenticated;
+grant select on public.monatsstunden to authenticated, service_role;
+
+-- e) ping() schreibt höchstens alle 10 Minuten, damit niemand die Datenbank damit füllen kann
+create or replace function public.ping()
+returns text language plpgsql security definer set search_path = '' as $$
+begin
+  insert into public.keepalive (at) select now() where not exists (select 1 from public.keepalive where at > now() - interval '10 minutes');
+  delete from public.keepalive where at < now() - interval '30 days';
+  return 'ok';
+end $$;
+revoke all on function public.ping() from public;
+grant execute on function public.ping() to anon, authenticated;

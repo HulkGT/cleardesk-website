@@ -22,13 +22,18 @@
   function setLang(l) { LANG = TX[l] ? l : 'de'; document.documentElement.lang = LANG; }
   if (linkToken && LP.get('lang')) { try { localStorage.setItem('cd-lang', LP.get('lang')); } catch (e) {} }
   setLang(gemerkt() || (/^(hr|bs|sr)/i.test(navigator.language || '') ? 'hr' : /^en/i.test(navigator.language || '') ? 'en' : 'de'));
-  function T(t, v) { var r = (LANG !== 'de' && TX[LANG][t]) || t; if (v) Object.keys(v).forEach(function (k) { r = r.split('{' + k + '}').join(v[k]); }); return r; }
+  function T(t, v) { var r = (LANG !== 'de' && Object.prototype.hasOwnProperty.call(TX[LANG], t) && TX[LANG][t]) || t; if (v) Object.keys(v).forEach(function (k) { r = r.split('{' + k + '}').join(v[k]); }); return r; }
   function loc() { return { de: 'de-DE', hr: 'hr-HR', en: 'en-GB' }[LANG]; }
 
   var ARTEN_DOK = ['Beleg / Quittung', 'Eingangsrechnung', 'Behördenpost', 'Vertrag', 'Sonstiges'];
-  var LEISTUNGEN = [['Umstellung auf E-Rechnung', 160], ['Vorlagenpaket Geschäftspapiere', 250], ['Starterpaket „Online sichtbar“', 330], ['Logo-Gestaltung', 130], ['Gründungspaket „Firma in Deutschland starten“', 500], ['Einzelnes Schreiben (bis 1 Seite)', 30], ['Excel-Liste aufräumen', 45], ['Sonstiges (eigener Preis)', 0]];
+  // Dritter Wert 'std' = Preis je Stunde (gebuchte Zeit × Preis), sonst Festpreis
+  var LEISTUNGEN = [['Umstellung auf E-Rechnung', 160], ['Vorlagenpaket Geschäftspapiere', 250], ['Starterpaket „Online sichtbar“', 330], ['Logo-Gestaltung', 130], ['Gründungspaket „Firma in Deutschland starten“', 500], ['Einzelnes Schreiben (bis 1 Seite)', 30], ['Excel-Liste aufräumen', 45], ['Excel-Arbeiten', 55, 'std'], ['Sonstiges (eigener Preis)', 0]];
   function eur(n) { n = Number(n); return n.toLocaleString(loc(), { minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 }) + '\u00a0€'; }
-  function fpText(i, mw) { return i.festpreis ? T(i.fp_leistung || 'Festpreis') + (i.fp_betrag ? ' · ' + eur(i.fp_betrag) + (mw === false ? '' : ' ' + T('zzgl. MwSt.')) : '') : ''; }
+  function jeStd(i) { return i.fp_einheit === 'std'; } // eigener Stundensatz statt Festpreis
+  function fpArt(i) { return T(jeStd(i) ? 'Eigener Stundensatz' : 'Festpreis'); }
+  function fpText(i, mw) { return i.festpreis ? T(i.fp_leistung || 'Festpreis') + (i.fp_betrag ? ' · ' + eur(i.fp_betrag) + (jeStd(i) ? '/' + T('Std.') : '') + (mw === false ? '' : ' ' + T('zzgl. MwSt.')) : '') : ''; }
+  function fpSumme(i, min) { return i.fp_betrag == null ? null : jeStd(i) ? r2(min / 60 * i.fp_betrag) : +i.fp_betrag; }
+  function minutenVon(id, liste) { return liste.reduce(function (a, z) { return a + (z.item_id === id ? z.minuten : 0); }, 0); }
   var LBL = { neu: 'Neu', arb: 'In Arbeit', frage: 'Rückfrage', ok: 'Erledigt' };
   function offline() { return T('Der Kundenbereich ist gerade kurz nicht erreichbar. Schicken Sie Ihre Unterlagen und Aufgaben bitte per E-Mail an {mail} – es geht nichts verloren.', { mail: MAIL }); }
 
@@ -41,12 +46,11 @@
   function mStart(off) { var d = new Date(); return new Date(d.getFullYear(), d.getMonth() + (off || 0), 1); }
   function inMonth(tag, off) { return tag >= ymd(mStart(off)) && tag < ymd(mStart((off || 0) + 1)); }
   function monthName(off) { return mStart(off).toLocaleDateString(loc(), { month: 'long', year: 'numeric' }); }
-  function isFest(itemId) { var i = S.items.find(function (x) { return x.id === itemId; }); return !!(i && i.festpreis); }
-  // Vertrag, der im Monat "off" galt (Vertragsverlauf, sonst Profil)
+  // Vertrag, der im Monat "off" galt (Vertragsverlauf, sonst Profil). Vor dem ersten Vertrag gibt es kein Paket.
   function V(k, off) {
-    var ms = ymd(mStart(off || 0)), best = null;
-    (S.vertraege || []).forEach(function (r) { if (r.client_id === k.id && r.ab <= ms && (!best || r.ab > best.ab)) best = r; });
-    if (!best) return k;
+    var ms = ymd(mStart(off || 0)), best = null, hat = false;
+    (S.vertraege || []).forEach(function (r) { if (r.client_id !== k.id) return; hat = true; if (r.ab <= ms && (!best || r.ab > best.ab)) best = r; });
+    if (!best) return hat ? Object.assign({}, k, { vertrag: 'projekt', projekt_name: '', monatspreis: null, stundensatz: null, vor: true }) : k;
     return Object.assign({}, k, { vertrag: best.vertrag, paket_std: best.paket_std, monatspreis: best.monatspreis, stundensatz: best.stundensatz, projekt_name: best.projekt_name });
   }
   function kuenftig(k) {
@@ -100,9 +104,14 @@
     } else if (ko.used) {
       zeilen.push([T('Weitere Arbeiten nach Aufwand') + ': ' + hh(ko.used) + ' × ' + eur(satz(k)), r2(ko.used / 60 * satz(k))]);
     }
-    S.items.filter(function (i) { return i.client_id === k.id && i.festpreis && i.fp_betrag != null && i.status === 'ok' && inMonth(ymd(new Date(i.updated_at)), off); })
+    S.items.filter(function (i) { return i.client_id === k.id && i.festpreis && jeStd(i); }).forEach(function (i) {
+      var min = minutenVon(i.id, ko.eintraege);
+      if (min) zeilen.push([T(i.fp_leistung || 'Eigener Stundensatz') + ' (#' + i.id + '): ' + hh(min) + ' × ' + eur(i.fp_betrag || 0), fpSumme(i, min) || 0]);
+    });
+    // Festpreis zählt in dem Monat, in dem der Vorgang erledigt wurde. Späteres Wieder-Öffnen verschiebt ihn nicht.
+    S.items.filter(function (i) { return i.client_id === k.id && i.festpreis && !jeStd(i) && i.fp_betrag != null && i.erledigt_am && inMonth(ymd(new Date(i.erledigt_am)), off); })
       .forEach(function (i) { zeilen.push([T(i.fp_leistung || 'Festpreis') + ' (' + T('Festpreis') + ')', +i.fp_betrag]); });
-    var offen = S.items.filter(function (i) { return i.client_id === k.id && i.festpreis && i.status !== 'ok'; });
+    var offen = S.items.filter(function (i) { return i.client_id === k.id && i.festpreis && !jeStd(i) && i.status !== 'ok' && !i.erledigt_am; });
     var netto = r2(zeilen.reduce(function (a, z) { return a + z[1]; }, 0));
     var u = ust(k0), mwst = r2(netto * u.satz);
     return { zeilen: zeilen, netto: netto, ust: u, mwst: mwst, brutto: r2(netto + mwst), offen: offen };
@@ -118,16 +127,26 @@
     if (a.offen.length) h += '<p class="m">' + T('Noch in Arbeit (wird bei Abschluss berechnet)') + ': ' + a.offen.map(function (i) { return esc(T(i.fp_leistung || i.titel)) + (i.fp_betrag != null ? ' – ' + eur(i.fp_betrag) : ''); }).join(', ') + '</p>';
     return h + '<p class="m small">' + T('Unverbindliche Übersicht. Maßgeblich ist die Rechnung von ClearDesk.') + '</p></div>';
   }
+  // Minuten eines Kunden in Monat "off" aus den Monatssummen der Datenbank. art: normal (Paket/Aufwand), fest (Festpreis), extra (eigener Stundensatz)
+  function summe(id, off, art) {
+    var m = ymd(mStart(off)).slice(0, 7);
+    return S.summen.reduce(function (a, x) { return a + (x.client_id === id && x.monat === m && x.art === art ? x.minuten : 0); }, 0);
+  }
+  // Mitgenommene Minuten (AGB § 7): nur aus dem direkten Vormonat, sie werden zuerst verbraucht und verfallen am Monatsende.
+  function uebertrag(k0, off) {
+    var key = k0.id + off; if (key in S.ueb) return S.ueb[key];
+    var k = V(k0, off), kv = V(k0, off - 1), n = 0;
+    if ((k.vertrag || 'monat') === 'monat' && (kv.vertrag || 'monat') === 'monat' && new Date(k0.created_at) < mStart(off)) {
+      var neu = (kv.paket_std || 0) * 60, ausNeuen = Math.max(0, summe(k0.id, off - 1, 'normal') - uebertrag(k0, off - 1));
+      n = Math.max(0, neu - ausNeuen);
+    }
+    return (S.ueb[key] = n);
+  }
   // Stundenkonto eines Kunden für Monat "off" (0 = aktuell, -1 = Vormonat ...)
   function konto(k0, off) {
-    var k = V(k0, off), kv = V(k0, off - 1);
-    var z = S.zeiten.filter(function (x) { return x.client_id === k0.id; });
-    var sum = function (o, fest) { return z.filter(function (x) { return inMonth(x.tag, o) && isFest(x.item_id) === fest; }).reduce(function (a, x) { return a + x.minuten; }, 0); };
-    var pak = (k.vertrag || 'monat') === 'monat' ? (k.paket_std || 0) * 60 : 0, carry = 0;
-    // Übertrag: ungenutzte Paketstunden NUR aus dem direkten Vormonat (wenn dort auch ein Paket lief), höchstens ein Paket
-    if (pak && (kv.vertrag || 'monat') === 'monat' && new Date(k0.created_at) < mStart(off)) carry = Math.max(0, Math.min(pak, (kv.paket_std || 0) * 60 - sum(off - 1, false)));
-    return { pak: pak, carry: carry, used: sum(off, false), fest: sum(off, true),
-      eintraege: z.filter(function (x) { return inMonth(x.tag, off); }) };
+    var k = V(k0, off), pak = (k.vertrag || 'monat') === 'monat' ? (k.paket_std || 0) * 60 : 0;
+    return { pak: pak, carry: pak ? uebertrag(k0, off) : 0, used: summe(k0.id, off, 'normal'), fest: summe(k0.id, off, 'fest'), extra: summe(k0.id, off, 'extra'),
+      eintraege: S.zeiten.filter(function (x) { return x.client_id === k0.id && inMonth(x.tag, off); }) };
   }
 
   if (!window.supabase || !CFG.url || CFG.url === 'EINTRAGEN') {
@@ -147,17 +166,18 @@
     if (isIOS) return '<div class="inst"><span><b>' + T('Als App auf den Home-Bildschirm') + '</b><br><span class="m small">' + T('In Safari unten auf <b>Teilen</b> ⬆ tippen, dann <b>„Zum Home-Bildschirm“</b>.') + '</span></span>' + zu + '</div>';
     return '';
   }
-  window.addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); instEvt = e; if (S && S.authed) render(); });
-  window.addEventListener('appinstalled', function () { instEvt = null; standalone = true; render(); });
+  window.addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); instEvt = e; instNeu(); });
+  window.addEventListener('appinstalled', function () { instEvt = null; standalone = true; instNeu(); });
+  function instNeu() { var b = document.getElementById('instb'); if (b) b.innerHTML = instHtml(); }
   document.addEventListener('click', async function (e) {
     var b = e.target.closest('[data-inst]'); if (!b) return;
     if (b.dataset.inst === '1' && instEvt) { instEvt.prompt(); try { await instEvt.userChoice; } catch (x) {} instEvt = null; }
     else { try { localStorage.setItem('cd-inst-weg', '1'); } catch (x) {} }
-    render();
+    instNeu();
   });
 
   var sb = window.supabase.createClient(CFG.url, CFG.key, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } });
-  var S = { user: null, me: null, tab: 'senden', items: [], zeiten: [], msgs: [], kunden: [], filter: 'offen', note: '', banner: '', off: 0, drafts: {}, mfa: false, faktoren: [], enr: null, doc: null, sig: '', last: 0 };
+  var S = { user: null, me: null, tab: 'senden', items: [], zeiten: [], msgs: [], kunden: [], summen: [], ueb: {}, nr: 0, sich: null, filter: 'offen', note: '', banner: '', off: 0, drafts: {}, mfa: false, faktoren: [], enr: null, doc: null, sig: '', last: 0 };
 
   // Entwürfe: Getippter Text überlebt jedes Neuzeichnen (nur im Arbeitsspeicher, nie auf dem Gerät)
   function dkey(el) {
@@ -212,14 +232,21 @@
   }
 
   // ---------- Daten ----------
+  // Supabase liefert höchstens 1.000 Zeilen je Abfrage: in Schritten holen, bis alles da ist
+  async function alle(frage) {
+    for (var out = [], n = 1000, v = 0; ; v += n) {
+      var r = await frage().range(v, v + n - 1); if (r.error) throw r.error;
+      out = out.concat(r.data); if (r.data.length < n) return out;
+    }
+  }
   // leise = im Hintergrund: zeichnet nur neu, wenn sich etwas geändert hat und niemand gerade tippt
   async function load(leise) {
     leise = leise === true;
     if (linkType) { if (!leise) render(); return; }
     if (!S.user || (leise && (S.mfa || tippt()))) return;
-    if (!leise) S.banner = '';
+    if (!leise) { S.banner = ''; S.nr++; }
     S.last = Date.now();
-    var uid = S.user.id, me, items, zeiten, msgs, vertraege, kunden = [];
+    var uid = S.user.id, nr = S.nr, me, items, zeiten, msgs, vertraege, summen, kunden = [];
     try {
       if (!leise) {
         var al = await sb.auth.mfa.getAuthenticatorAssuranceLevel();
@@ -235,24 +262,25 @@
         return;
       }
       var a = await Promise.all([
-        sb.from('items').select('*').order('created_at', { ascending: false }).limit(1000),
-        sb.from('zeiten').select('*').gte('tag', ymd(mStart(-13))).order('tag').order('id'),
-        sb.from('nachrichten').select('*').order('id', { ascending: false }).limit(1000),
-        sb.from('vertraege').select('*').order('ab'),
-        me.is_admin ? sb.from('profiles').select('*').order('firma') : { data: [] }
+        alle(function () { return sb.from('items').select('*').order('id', { ascending: false }); }),
+        alle(function () { return sb.from('zeiten').select('*').gte('tag', ymd(mStart(-13))).order('tag').order('id'); }),
+        alle(function () { return sb.from('nachrichten').select('*').order('id'); }),
+        alle(function () { return sb.from('vertraege').select('*').order('ab').order('id'); }),
+        alle(function () { return sb.from('monatsstunden').select('*').order('monat').order('client_id').order('art'); }),
+        me.is_admin ? alle(function () { return sb.from('profiles').select('*').order('firma').order('id'); }) : []
       ]);
-      a.forEach(function (r) { if (r.error) throw r.error; });
-      items = a[0].data; zeiten = a[1].data; msgs = a[2].data.reverse(); vertraege = a[3].data; kunden = a[4].data;
+      items = a[0]; zeiten = a[1]; msgs = a[2]; vertraege = a[3]; summen = a[4]; kunden = a[5];
     } catch (e) { if (leise) return; return fail(e); }
-    if (!S.user || S.user.id !== uid) return;
-    var sig = JSON.stringify([me, items, zeiten, msgs, vertraege, kunden]);
+    if (!S.user || S.user.id !== uid || nr !== S.nr) return; // inzwischen abgemeldet oder schon neuer geladen
+    var sig = JSON.stringify([me, items, zeiten, msgs, vertraege, summen, kunden]);
     if (leise && (sig === S.sig || tippt())) return;
     var erst = !S.me;
-    S.sig = sig; S.me = me; S.items = items; S.zeiten = zeiten; S.msgs = msgs; S.vertraege = vertraege; S.kunden = kunden;
+    S.sig = sig; S.me = me; S.items = items; S.zeiten = zeiten; S.msgs = msgs; S.vertraege = vertraege; S.summen = summen; S.ueb = {}; S.kunden = kunden;
     if (me.is_admin) {
       setLang('de');
       if (S.tab === 'senden') S.tab = 'eingang';
       if (erst) { faktorenLaden(); melden(); } // liegengebliebene E-Mails nachholen
+      sicherungPruefen(erst);
     } else {
       var g = gemerkt();
       if (!g) setLang(me.sprache); else if (g !== me.sprache) { setLang(g); sb.rpc('sprache_setzen', { p_sprache: g }).then(function () {}); }
@@ -291,7 +319,7 @@
   function viewLogin(mode) {
     $who.innerHTML = langHtml();
     var reset = mode === 'reset';
-    $app.innerHTML = '<div style="max-width:420px;margin:0 auto">' + instHtml() + '</div>' +
+    $app.innerHTML = '<div id="instb" style="max-width:420px;margin:0 auto">' + instHtml() + '</div>' +
       '<div class="login card"><h2>' + T(reset ? 'Passwort zurücksetzen' : 'Anmelden') + '</h2>' +
       '<p class="m">' + T(reset ? 'Sie bekommen einen Link per E-Mail, mit dem Sie ein neues Passwort festlegen.' : 'Ihr Kundenbereich bei ClearDesk.') + '</p>' +
       '<label>' + T('E-Mail') + '<input type="email" id="em" autocomplete="username" required></label>' +
@@ -417,7 +445,7 @@
     var tabs = S.me.is_admin
       ? [['eingang', 'Eingang'], ['kunden', 'Kunden']]
       : [['senden', T('Senden')], ['vorgaenge', T('Vorgänge')], ['stunden', T('Stunden')]];
-    var h = instHtml() + (S.banner ? '<div class="banner fest" role="alert">' + esc(S.banner) + '</div>' : '') +
+    var h = '<div id="instb">' + instHtml() + '</div>' + (S.banner ? '<div class="banner fest" role="alert">' + esc(S.banner) + '</div>' : '') +
       (S.note ? '<div class="okm fest" role="status">' + esc(S.note) + '</div>' : '') +
       '<div class="tabs" role="tablist">' + tabs.map(function (t) {
         var badge = (t[0] === 'vorgaenge' && S.items.some(function (i) { return i.status === 'frage'; })) ||
@@ -495,19 +523,24 @@
     var tage = Math.round((new Date(i.frist + 'T12:00') - new Date(ymd(new Date()) + 'T12:00')) / 864e5), eilig = i.status !== 'ok' && tage <= 3;
     return '<span class="kind frist' + (eilig ? ' eilig' : '') + '">' + T('Frist') + ': ' + dtag(i.frist) + (i.status === 'ok' ? '' : tage < 0 ? ' · ' + T('überfällig') : tage === 0 ? ' · ' + T('heute') : tage === 1 ? ' · ' + T('morgen') : '') + '</span>';
   }
+  function zeitHtml(i) { // Zeit buchen, auch nachträglich für diesen oder den letzten Monat
+    return '<div class="zeitb"><label>Zeit buchen für<input type="date" data-ztag="' + i.id + '" data-nodraft min="' + ymd(mStart(-1)) + '" max="' + ymd(new Date()) + '" value="' + ymd(new Date()) + '"></label>' +
+      '<button class="btn2" data-a="15" data-id="' + i.id + '">+15 Min.</button><button class="btn2" data-a="60" data-id="' + i.id + '">+1 Std.</button></div>';
+  }
   function itemCard(i, admin) {
     var kunde = admin ? (S.kunden.find(function (k) { return k.id === i.client_id; }) || {}) : null;
-    var mins = S.zeiten.filter(function (z) { return z.item_id === i.id && inMonth(z.tag, 0); }).reduce(function (a, z) { return a + z.minuten; }, 0);
+    var zs = S.zeiten.filter(function (z) { return z.item_id === i.id && z.tag >= ymd(mStart(-1)); }); // dieser Monat und Vormonat
+    var mins = minutenVon(i.id, zs.filter(function (z) { return inMonth(z.tag, 0); }));
     var ms = S.msgs.filter(function (m) { return m.item_id === i.id; });
     var h = '<div class="card vg vg-' + i.status + (admin && (i.status === 'neu' || i.kunde_neu) ? ' isnew' : '') + '">' +
       '<div class="row sp"><span class="st s-' + i.status + '">' + T(LBL[i.status]) + '</span><span class="m small">#' + i.id + ' · ' + dt(i.created_at) + '</span></div>' +
       (admin ? '<div><b>' + esc(kunde.firma || kunde.email || '?') + '</b>' + (i.kunde_neu ? ' <span class="st s-neu">Neue Nachricht vom Kunden</span>' : '') + '</div>' : '') +
       '<div class="vg-t">' + esc(i.titel === i.fp_leistung ? T(i.titel) : i.titel) + '</div>' +
-      '<div class="row"><span class="kind">' + esc(T(i.art)) + '</span>' + fristHtml(i) + (i.festpreis ? '<span class="kind" style="background:#f4ead6;color:#6b4f12">' + T('Festpreis') + ': ' + esc(fpText(i, ust(admin ? kunde : S.me).satz > 0)) + '</span>' : '') + '</div>' +
+      '<div class="row"><span class="kind">' + esc(T(i.art)) + '</span>' + fristHtml(i) + (i.festpreis ? '<span class="kind" style="background:#f4ead6;color:#6b4f12">' + fpArt(i) + ': ' + esc(fpText(i, ust(admin ? kunde : S.me).satz > 0)) + '</span>' : '') + '</div>' +
       (ms.length ? '<div class="chat">' + ms.map(function (m) {
         return '<div class="bub ' + (m.von === 'cd' ? 'cd' : 'ku') + '"><span class="small">' + (m.von === 'cd' ? 'ClearDesk' : admin ? 'Kunde' : T('Sie')) + ' · ' + dt(m.created_at) + '</span>' + esc(m.text) + '</div>'; }).join('') + '</div>' : '') +
-      (admin && mins ? '<div class="m">Diesen Monat gebucht: <b>' + hh(mins) + '</b> – ' + (i.festpreis ? 'Festpreis, nicht aufs Paket' : (function () { var kd = V(S.kunden.find(function (x) { return x.id === i.client_id; }) || {}, 0); return (kd.vertrag || 'monat') === 'monat' ? 'zählt aufs Monatspaket' : 'nach Aufwand (kein Paket)'; })()) + '</div>' +
-        '<div class="act">' + S.zeiten.filter(function (z) { return z.item_id === i.id && inMonth(z.tag, 0); }).map(function (z) {
+      (admin && zs.length ? '<div class="m">Diesen Monat gebucht: <b>' + hh(mins) + '</b> – ' + (i.festpreis ? (jeStd(i) ? 'eigener Stundensatz, nicht aufs Paket' : 'Festpreis, nicht aufs Paket') : (function () { var kd = V(S.kunden.find(function (x) { return x.id === i.client_id; }) || {}, 0); return (kd.vertrag || 'monat') === 'monat' ? 'zählt aufs Monatspaket' : 'nach Aufwand (kein Paket)'; })()) + '</div>' +
+        '<div class="act">' + zs.map(function (z) {
           return '<button class="btn2" data-dz="' + z.id + '" title="Diese Zeit löschen">' + dkurz(z.tag) + ' · ' + hh(z.minuten) + ' ✕</button>';
         }).join('') + '</div>' : '');
     if (!admin && i.status !== 'ok') {
@@ -522,20 +555,19 @@
         (i.status !== 'arb' ? '<button class="btn2" data-a="arb" data-id="' + i.id + '">In Arbeit</button>' : '') +
         '<button class="btn2" data-a="frage" data-id="' + i.id + '">Rückfrage senden</button>' +
         '<button class="btn2" data-a="info" data-id="' + i.id + '">Nur Info senden</button>' +
-        '<button class="btn2" data-a="15" data-id="' + i.id + '">+15 Min.</button>' +
-        '<button class="btn2" data-a="60" data-id="' + i.id + '">+1 Std.</button>' +
         '<button class="btn" data-a="ok" data-id="' + i.id + '">Erledigt</button>' +
-        '</div>' +
+        '</div>' + zeitHtml(i) +
         '<label style="max-width:220px">Frist<input type="date" data-frist="' + i.id + '" data-nodraft value="' + esc(i.frist || '') + '"></label>' +
-        '<details><summary class="m" style="cursor:pointer">' + (i.festpreis ? 'Festpreis ändern / zurück aufs Paket' : 'Als Festpreis-Leistung abrechnen (nicht aufs Paket)') + '</summary>' +
+        '<details><summary class="m" style="cursor:pointer">' + (i.festpreis ? 'Preis ändern / zurück aufs Paket' : 'Leistung mit eigenem Preis (Festpreis oder Excel je Std.)') + '</summary>' +
         '<div class="row" style="margin-top:8px"><label style="flex:2">Leistung<select data-fpl="' + i.id + '">' + LEISTUNGEN.map(function (l) {
-          return '<option data-p="' + l[1] + '"' + (i.fp_leistung === l[0] ? ' selected' : '') + '>' + esc(l[0]) + '</option>'; }).join('') + '</select></label>' +
+          return '<option value="' + esc(l[0]) + '" data-p="' + l[1] + '" data-e="' + (l[2] || 'fix') + '"' + (i.fp_leistung === l[0] ? ' selected' : '') + '>' + esc(l[0]) + (l[2] ? ' (je Stunde)' : '') + '</option>'; }).join('') + '</select></label>' +
         '<label style="flex:1">Preis netto (€)<input type="number" min="0" step="0.01" data-fpb="' + i.id + '" value="' + (i.fp_betrag != null && i.festpreis ? i.fp_betrag : LEISTUNGEN[0][1]) + '"></label></div>' +
-        '<div class="act"><button class="btn" data-a="fp" data-id="' + i.id + '">Festpreis speichern</button>' +
+        ((V(kunde, 0).vertrag || 'monat') === 'monat' ? '<p class="m small">Dieser Kunde hat ein Monatspaket. Excel-Arbeiten sind darin laut Webseite schon enthalten, dafür also nichts auswählen.</p>' : '') +
+        '<div class="act"><button class="btn" data-a="fp" data-id="' + i.id + '">Preis speichern</button>' +
         (i.festpreis ? '<button class="btn2" data-a="fpoff" data-id="' + i.id + '">Doch aufs Paket</button>' : '') + '</div></details>';
     }
     if (admin && i.status === 'ok') {
-      h += '<div class="act"><button class="btn2" data-a="15" data-id="' + i.id + '">+15 Min.</button><button class="btn2" data-a="arb" data-id="' + i.id + '">Wieder öffnen</button></div>';
+      h += zeitHtml(i) + '<div class="act"><button class="btn2" data-a="arb" data-id="' + i.id + '">Wieder öffnen</button></div>';
     }
     return h + '</div>';
   }
@@ -567,8 +599,8 @@
     var rows = k.eintraege.map(function (z) {
       var i = S.items.find(function (x) { return x.id === z.item_id; }) || { titel: '' };
       var t = i.titel.length > 40 ? i.titel.slice(0, 40) + '…' : i.titel;
-      return '<tr><td>' + dkurz(z.tag) + ' · ' + esc(T(t)) +
-        (i.festpreis ? ' <span class="m">(' + T('Festpreis') + ': ' + esc(T(i.fp_leistung || '')) + ')</span>' : ' <span class="m">(' + T(({ monat: 'aus dem Paket', aufwand: 'nach Aufwand', projekt: 'nach Aufwand' })[V(S.me, off).vertrag || 'monat']) + ')</span>') + '</td><td>' + hh(z.minuten) + '</td></tr>';
+      return '<tr><td>' + dkurz(z.tag) + ' · ' + esc(i.titel === i.fp_leistung ? T(t) : t) +
+        (i.festpreis ? ' <span class="m">(' + fpArt(i) + ': ' + esc(T(i.fp_leistung || '')) + ')</span>' : ' <span class="m">(' + T(({ monat: 'aus dem Paket', aufwand: 'nach Aufwand', projekt: 'nach Aufwand' })[V(S.me, off).vertrag || 'monat']) + ')</span>') + '</td><td>' + hh(z.minuten) + '</td></tr>';
     }).join('');
     var nav = '<div class="row sp"><button class="btn2" data-m="-1" aria-label="' + T('Vormonat') + '">‹</button><b>' + esc(monthName(off)) + '</b>' +
       '<button class="btn2" data-m="1" aria-label="' + T('Nächster Monat') + '"' + (off >= 0 ? ' disabled' : '') + '>›</button></div>';
@@ -581,17 +613,20 @@
         [T('Davon genutzt (aus dem Paket)'), hh(ausPaket)], [T('Noch frei im Paket'), hh(Math.max(0, ges - k.used))]];
       if (zus) rs.push([T('Zusatzstunden über dem Paket (werden extra berechnet)'), '<b>' + hh(zus) + '</b>']);
       if (k.fest) rs.push([T('Stunden für Festpreis-Aufträge (separat, nicht aus dem Paket)'), hh(k.fest)]);
+      if (k.extra) rs.push([T('Stunden mit eigenem Stundensatz (separat)'), hh(k.extra)]);
       top = '<div class="sech">' + T('Monatspaket {n} Stunden', { n: vm.paket_std }) + '</div>' +
         '<div class="big">' + hh(ausPaket) + ' <span class="m" style="font-size:16px">' + T('von {h} aus dem Paket', { h: hh(ges) }) + '</span></div>' +
         '<div class="meter"><i style="width:' + Math.min(100, ges ? ausPaket / ges * 100 : 0) + '%"></i></div>' + tb(rs) +
-        '<div class="m small">' + T('Nicht genutzte Paketstunden können einmalig in den Folgemonat übertragen werden.') + '</div>';
+        '<div class="m small">' + T('Nicht genutzte Paketstunden können einmalig in den Folgemonat übertragen werden.') + ' ' + T('Mitgenommene Stunden werden zuerst verbraucht und verfallen am Ende des Folgemonats.') + '</div>';
     } else if (art === 'aufwand') {
       var ra = [[T('Stunden nach Aufwand (je {p})', { p: eur(satz(vm)) }), '<b>' + hh(k.used) + '</b>']];
       if (k.fest) ra.push([T('Stunden für Festpreis-Aufträge (separat)'), hh(k.fest)]);
+      if (k.extra) ra.push([T('Stunden mit eigenem Stundensatz (separat)'), hh(k.extra)]);
       top = '<div class="sech">' + T('Abrechnung nach Aufwand') + '</div>' + tb(ra);
     } else {
       var rp = [[T('Stunden für Festpreis-Leistungen (im Festpreis enthalten)'), hh(k.fest)]];
       if (k.used) rp.push([T('Weitere Arbeiten außerhalb der Festpreise (nach Aufwand, je {p})', { p: eur(satz(vm)) }), '<b>' + hh(k.used) + '</b>']);
+      if (k.extra) rp.push([T('Stunden mit eigenem Stundensatz (separat)'), hh(k.extra)]);
       top = '<div class="sech">' + T('Kein Monatspaket – Einzelleistungen') + '</div><div class="m">' + T('Festpreis-Leistungen werden zum vereinbarten Preis berechnet, egal wie lange sie dauern.') + '</div>' + tb(rp);
     }
     top += hinweis;
@@ -641,11 +676,14 @@
       var r;
       if (a === 'fp') {
         var bet = parseFloat(p.querySelector('[data-fpb="' + id + '"]').value);
-        r = await sb.from('items').update({ festpreis: true, fp_leistung: p.querySelector('[data-fpl="' + id + '"]').value, fp_betrag: isNaN(bet) ? null : bet, updated_at: new Date().toISOString() }).eq('id', id);
+        var lo = p.querySelector('[data-fpl="' + id + '"]').selectedOptions[0];
+        r = await sb.from('items').update({ festpreis: true, fp_leistung: lo.value, fp_einheit: lo.dataset.e, fp_betrag: isNaN(bet) ? null : bet, updated_at: new Date().toISOString() }).eq('id', id);
       } else if (a === 'fpoff') {
-        r = await sb.from('items').update({ festpreis: false, fp_leistung: '', fp_betrag: null, updated_at: new Date().toISOString() }).eq('id', id);
+        r = await sb.from('items').update({ festpreis: false, fp_leistung: '', fp_einheit: 'fix', fp_betrag: null, updated_at: new Date().toISOString() }).eq('id', id);
       } else if (a === '15' || a === '60') {
-        r = await sb.from('zeiten').insert({ item_id: id, client_id: i.client_id, minuten: +a, tag: ymd(new Date()) });
+        var zt = p.querySelector('[data-ztag="' + id + '"]').value || ymd(new Date());
+        if (zt > ymd(new Date()) || zt < ymd(mStart(-1))) { b.disabled = false; return fail(new Error('Bitte einen Tag aus diesem oder dem letzten Monat wählen, nicht in der Zukunft.')); }
+        r = await sb.from('zeiten').insert({ item_id: id, client_id: i.client_id, minuten: +a, tag: zt });
         if (!r.error && i.status === 'neu') r = await sb.from('items').update({ status: 'arb', updated_at: new Date().toISOString() }).eq('id', id);
       } else if (a === 'arb' || a === 'gelesen') {
         r = await sb.from('items').update(a === 'arb' ? { status: 'arb', kunde_neu: false, updated_at: new Date().toISOString() } : { kunde_neu: false }).eq('id', id);
@@ -656,7 +694,7 @@
       }
       if (r.error) { b.disabled = false; return fail(r.error); }
       if (a === 'fp' || a === 'fpoff') ['fpl', 'fpb'].forEach(function (x) { var el = p.querySelector('[data-' + x + '="' + id + '"]'); if (el) delete S.drafts[dkey(el)]; });
-      S.note = a === 'frage' ? 'Rückfrage gesendet.' : a === 'info' ? 'Nachricht gesendet.' : a === 'ok' ? 'Vorgang #' + id + ' ist erledigt.' : ''; load();
+      S.note = a === 'frage' ? 'Rückfrage gesendet.' : a === 'info' ? 'Nachricht gesendet.' : a === 'ok' ? 'Vorgang #' + id + ' ist erledigt.' : a === '15' || a === '60' ? (a === '15' ? '15 Minuten' : '1 Stunde') + ' für ' + dtag(zt) + ' gebucht.' : ''; load();
     };
   }
 
@@ -675,10 +713,12 @@
       '<label><select id="nv">' + [['m10', 'Monatspaket 10 Std. – 360 €/Monat'], ['m20', 'Monatspaket 20 Std. – 680 €/Monat'], ['mx', 'Monatspaket mit eigener Stundenzahl'], ['aufwand', 'Nach Aufwand – 38 €/Std.'], ['projekt', 'Kein laufender Vertrag, nur Einzelleistungen']]
         .map(function (o) { return '<option value="' + o[0] + '">' + o[1] + '</option>'; }).join('') + '</select></label>' +
       '<div class="row hidden" id="nmx"><label style="flex:1">Stunden/Monat<input type="number" id="np" min="1" max="200" value="15"></label><label style="flex:1">Preis €/Monat netto<input type="number" id="npr" min="0" step="0.01" value="540"></label></div>' +
-      '<div class="sech">Festpreis-Leistungen dazubuchen</div>' +
-      '<p class="m">Optional. Jede angehakte Leistung wird beim Kunden als Vorgang mit Festpreis angelegt.</p>' +
+      '<label>Vertrag beginnt<select id="nab"><option value="0">sofort (' + esc(monthName(0)) + ' wird voll berechnet)</option><option value="1"' + (new Date().getDate() > 15 ? ' selected' : '') + '>am 1. ' + esc(monthName(1)) + '</option></select></label>' +
+      '<p class="m small">Vor dem Beginn wird kein Paket berechnet, nur wirklich gebuchte Stunden.</p>' +
+      '<div class="sech">Leistungen dazubuchen</div>' +
+      '<p class="m">Optional. Jede angehakte Leistung wird beim Kunden als Vorgang mit diesem Preis angelegt.</p>' +
       LEISTUNGEN.filter(function (l) { return l[1]; }).map(function (l, n) {
-        return '<div class="row" style="align-items:center"><label style="flex:2;flex-direction:row;display:flex;gap:8px;align-items:center;color:var(--ink)"><input type="checkbox" data-nl="' + n + '" style="width:22px;height:22px;flex:none">' + esc(l[0]) + '</label>' +
+        return '<div class="row" style="align-items:center"><label style="flex:2;flex-direction:row;display:flex;gap:8px;align-items:center;color:var(--ink)"><input type="checkbox" data-nl="' + n + '" style="width:22px;height:22px;flex:none">' + esc(l[0]) + (l[2] ? ' (je Std., ohne Monatspaket)' : '') + '</label>' +
           '<label style="flex:1"><input type="number" min="0" step="0.01" data-nlp="' + n + '" value="' + l[1] + '" aria-label="Preis ' + esc(l[0]) + '"></label></div>'; }).join('') +
       '<button class="btn" id="ninv">Einladung senden</button><p class="err" id="nerr" role="alert"></p></div></details>' +
       (function () {
@@ -688,15 +728,17 @@
         ks.sort(function (a, b) { return (b.aktiv - a.aktiv) || String(a.firma).localeCompare(String(b.firma), 'de'); });
         return '<h2 style="margin:18px 0 10px">Aktuelle Kunden (' + ks.filter(function (k) { return k.aktiv; }).length + ')</h2>' + ks.map(function (k) {
           var kv0 = V(k, 0), v = kv0.vertrag || 'monat', ko = konto(k, 0), nx = kuenftig(k);
+          var kf = kv0.vor && nx ? Object.assign({}, k, { vertrag: nx.vertrag, paket_std: nx.paket_std, monatspreis: nx.monatspreis, stundensatz: nx.stundensatz, projekt_name: nx.projekt_name }) : kv0; // Vorgabe im Formular
+          var fArt = kf.vertrag || 'monat', fSel = fArt !== 'monat' ? fArt : kf.paket_std === 10 && monatspreis(kf) === 360 ? 'm10' : kf.paket_std === 20 && monatspreis(kf) === 680 ? 'm20' : 'mx';
           var mine = S.items.filter(function (i) { return i.client_id === k.id; });
           var offen = mine.filter(function (i) { return i.status !== 'ok'; }).length;
           var fps = mine.filter(function (i) { return i.festpreis; });
-          var vtxt = vText(kv0) + (nx ? ' → ab ' + new Date(nx.ab + 'T12:00').toLocaleDateString('de-DE', { month: 'short', year: 'numeric' }) + ': ' + vText(nx) : '');
+          var vtxt = (kv0.vor ? 'Noch kein Vertrag' : vText(kv0)) + (nx ? ' → ab ' + new Date(nx.ab + 'T12:00').toLocaleDateString('de-DE', { month: 'short', year: 'numeric' }) + ': ' + vText(nx) : '');
           var monate = [0, -1, -2].map(function (o) { var x = konto(k, o);
-            return '<tr><td style="white-space:nowrap">' + esc(mStart(o).toLocaleDateString('de-DE', { month: 'short', year: 'numeric' })) + '</td><td>' + hh(x.used) + (v === 'monat' ? ' von ' + hh(x.pak + x.carry) : '') + (x.fest ? ' · Festpreis ' + hh(x.fest) : '') + '</td><td>' + (x.eintraege.length ? '<button class="btn2 klein" data-kpdf="' + o + '" data-kid="' + k.id + '">PDF</button>' : '') + '</td></tr>'; }).join('');
+            return '<tr><td style="white-space:nowrap">' + esc(mStart(o).toLocaleDateString('de-DE', { month: 'short', year: 'numeric' })) + '</td><td>' + hh(x.used) + (v === 'monat' ? ' von ' + hh(x.pak + x.carry) : '') + (x.fest ? ' · Festpreis ' + hh(x.fest) : '') + (x.extra ? ' · eigener Satz ' + hh(x.extra) : '') + '</td><td>' + (x.eintraege.length ? '<button class="btn2 klein" data-kpdf="' + o + '" data-kid="' + k.id + '">PDF</button>' : '') + '</td></tr>'; }).join('');
           var fpRows = fps.length ? fps.map(function (i) {
-            return '<tr><td>' + dt(i.created_at) + ' · ' + esc(i.fp_leistung || i.titel) + ' <span class="st s-' + i.status + '">' + LBL[i.status] + '</span></td><td>' + (i.fp_betrag != null ? eur(i.fp_betrag) : '–') + '</td></tr>'; }).join('') +
-            '<tr><td><b>Summe Festpreise</b> (netto)</td><td><b>' + eur(fps.reduce(function (a, i) { return a + (+i.fp_betrag || 0); }, 0)) + '</b></td></tr>' : '';
+            return '<tr><td>' + dt(i.created_at) + ' · ' + esc(i.fp_leistung || i.titel) + ' <span class="st s-' + i.status + '">' + LBL[i.status] + '</span></td><td>' + (i.fp_betrag != null ? eur(i.fp_betrag) + (jeStd(i) ? '/Std.' : '') : '–') + '</td></tr>'; }).join('') +
+            (fps.some(function (i) { return !jeStd(i); }) ? '<tr><td><b>Summe Festpreise</b> (netto)</td><td><b>' + eur(fps.reduce(function (a, i) { return a + (jeStd(i) ? 0 : +i.fp_betrag || 0); }, 0)) + '</b></td></tr>' : '') : '';
           return '<details class="card kc" data-k="' + k.id + '"' + (S.openK === k.id ? ' open' : '') + '><summary style="cursor:pointer;list-style:none">' +
             '<div class="row sp"><h3>' + esc(k.firma || '(Firma fehlt)') + '</h3><span class="m">▾</span></div>' +
             '<div class="row"><span class="kind">' + esc(vtxt) + '</span>' + (k.aktiv ? '' : '<span class="st s-frage">gesperrt</span>') +
@@ -705,17 +747,17 @@
             '<div class="m">' + esc(k.email) + ' · Kunde seit ' + dt(k.created_at) + ' · ' + esc(landName(k.land || 'DE')) + (k.ust_id ? ' · ' + esc(k.ust_id) : '') + ' · ' + { de: 'Deutsch', hr: 'Kroatisch', en: 'Englisch' }[k.sprache] + '</div>' +
             '<div class="m">' + mine.length + ' Vorgänge, davon ' + offen + ' offen</div>' +
             '<div><div class="sech">Stunden</div><table class="tbl">' + monate + '</table></div>' +
-            '<div><div class="sech">Gebuchte Festpreis-Leistungen</div>' + (fpRows ? '<table class="tbl">' + fpRows + '</table>' : '<p class="m">Keine.</p>') + '</div>' +
+            '<div><div class="sech">Leistungen mit eigenem Preis</div>' + (fpRows ? '<table class="tbl">' + fpRows + '</table>' : '<p class="m">Keine.</p>') + '</div>' +
             abrHtml(k, 0).replace('<div class="card">', '<div>') +
             '<button class="btn2" data-show="' + k.id + '">Vorgänge dieses Kunden ansehen</button>' +
             '<details class="auf"><summary>Vertrag und Zugang ändern</summary><div style="display:grid;gap:10px;margin-top:10px">' +
             '<div class="sech">Vertrag ändern</div>' +
             '<label>Neuer Vertrag<select data-vp>' + [['m10', 'Monatspaket 10 Std. – 360 €/Monat'], ['m20', 'Monatspaket 20 Std. – 680 €/Monat'], ['mx', 'Monatspaket mit eigener Stundenzahl'], ['aufwand', 'Nach Aufwand'], ['projekt', 'Nur Einzelleistungen']]
-              .map(function (o) { var sel = (o[0] === 'm10' && v === 'monat' && kv0.paket_std === 10) || (o[0] === 'm20' && v === 'monat' && kv0.paket_std === 20) || (o[0] === 'mx' && v === 'monat' && kv0.paket_std !== 10 && kv0.paket_std !== 20) || o[0] === v;
+              .map(function (o) { var sel = o[0] === fSel;
                 return '<option value="' + o[0] + '"' + (sel ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></label>' +
-            '<div class="row" data-vx="mx"><label style="flex:1">Stunden/Monat<input type="number" min="1" max="200" data-vh value="' + kv0.paket_std + '"></label><label style="flex:1">Preis €/Monat netto<input type="number" min="0" step="0.01" data-vm value="' + monatspreis(kv0) + '"></label></div>' +
-            '<label data-vx="aufwand">Stundensatz € netto<input type="number" min="0" step="0.01" data-vs value="' + satz(kv0) + '"></label>' +
-            '<label data-vx="projekt">Bezeichnung (optional)<input type="text" maxlength="120" data-vn value="' + esc(kv0.projekt_name || '') + '"></label>' +
+            '<div class="row" data-vx="mx"><label style="flex:1">Stunden/Monat<input type="number" min="1" max="200" data-vh value="' + kf.paket_std + '"></label><label style="flex:1">Preis €/Monat netto<input type="number" min="0" step="0.01" data-vm value="' + monatspreis(kf) + '"></label></div>' +
+            '<label data-vx="aufwand">Stundensatz € netto<input type="number" min="0" step="0.01" data-vs value="' + satz(kf) + '"></label>' +
+            '<label data-vx="projekt">Bezeichnung (optional)<input type="text" maxlength="120" data-vn value="' + esc(kf.projekt_name || '') + '"></label>' +
             '<label>Gilt ab<select data-vab><option value="1">' + esc(monthName(1)) + ' (nächster Monat – normaler Wechsel)</option><option value="0">sofort, ab ' + esc(monthName(0)) + ' (nur zur Korrektur)</option></select></label>' +
             '<button class="btn" data-vsave="' + k.id + '">Vertrag speichern</button>' +
             '<div class="sech">Firma und Zugang</div>' +
@@ -723,8 +765,8 @@
             '<label>Sprache der App und der E-Mails<select data-fi="sprache"><option value="de"' + (k.sprache === 'de' ? ' selected' : '') + '>Deutsch</option><option value="hr"' + (k.sprache === 'hr' ? ' selected' : '') + '>Kroatisch</option><option value="en"' + (k.sprache === 'en' ? ' selected' : '') + '>Englisch</option></select></label>' +
             landFelder('data-fi="land"', 'data-fi="ust"', k.land, k.ust_id) +
             '<div class="row">' +
-            '<label style="flex:1">Zugang zur App<select data-fi="aktiv"><option value="true"' + (k.aktiv ? ' selected' : '') + '>aktiv</option><option value="false"' + (!k.aktiv ? ' selected' : '') + '>gesperrt</option></select></label></div>' +
-            '<label class="hidden" data-abs-wrap style="display:flex;gap:8px;align-items:flex-start;color:var(--ink)"><input type="checkbox" data-abs style="width:22px;height:22px;margin-top:2px">' +
+            '<label style="flex:1">Zugang zur App<select data-fi="aktiv" data-nodraft><option value="true"' + (k.aktiv ? ' selected' : '') + '>aktiv</option><option value="false"' + (!k.aktiv ? ' selected' : '') + '>gesperrt</option></select></label></div>' +
+            '<label class="hidden" data-abs-wrap style="display:flex;gap:8px;align-items:flex-start;color:var(--ink)"><input type="checkbox" data-abs data-nodraft style="width:22px;height:22px;margin-top:2px">' +
             '<span>Vertrag beendet – Auftragshistorie als PDF an ' + esc(k.email) + ' senden (Kopie an ClearDesk)</span></label>' +
             '<button class="btn" data-save="' + k.id + '">Firma und Zugang speichern</button><p class="err" data-kerr role="alert"></p>' +
             (k.aktiv ? '<div class="sech">Zugangslink</div><p class="m">Link abgelaufen oder Passwort vergessen? Der Kunde bekommt eine neue E-Mail in seiner Sprache.</p><button class="btn2" data-klink="' + k.id + '">Zugangslink schicken</button>' : '') +
@@ -732,7 +774,7 @@
             '<p class="m">Zuerst wird die komplette Auftragshistorie (Vorgänge, Stunden, Festpreise) als PDF auf diesem Gerät gespeichert. Erst danach können Sie löschen. Gelöscht werden Zugang, Vorgänge, Zeiten und Verträge – endgültig. Für ein Vertragsende besser „gesperrt“ wählen.</p>' +
             '<button class="btn2" style="border-color:#a3261b;color:#a3261b" data-kdel="' + k.id + '">PDF sichern und Kunde löschen</button><div data-kbox></div></div></details></div></details>';
         }).join('');
-      })() + mfaHtml();
+      })() + sicherungHtml() + mfaHtml();
     if (S.enr) document.getElementById('qr').src = S.enr.qr;
     var vxShow = function (sel) { var c = sel.closest('[data-k]'); [].forEach.call(c.querySelectorAll('[data-vx]'), function (el) { el.classList.toggle('hidden', el.dataset.vx !== sel.value); }); };
     [].forEach.call(p.querySelectorAll('[data-vp]'), vxShow);
@@ -751,6 +793,8 @@
     p.onclick = async function (e) {
       var kp = e.target.closest('[data-kpdf]');
       if (kp) { stundenPdf(kp, S.kunden.find(function (x) { return x.id === kp.dataset.kid; }), +kp.dataset.kpdf); return; }
+      var sk = e.target.closest('[data-sich]');
+      if (sk) return sicherungKlick(sk);
       var mf = e.target.closest('[data-mfa]');
       if (mf) return mfaKlick(mf);
       var kl = e.target.closest('[data-klink]');
@@ -797,7 +841,7 @@
             nv === 'mx' ? { vertrag: 'monat', paket_std: +document.getElementById('np').value || 10, monatspreis: parseFloat(document.getElementById('npr').value) || null } :
             nv === 'aufwand' ? { vertrag: 'aufwand', paket_std: 10, stundensatz: 38 } : { vertrag: 'projekt', paket_std: 10 };
           var fl = LEISTUNGEN.filter(function (l) { return l[1]; }).map(function (l, n) {
-            return document.querySelector('[data-nl="' + n + '"]').checked ? { name: l[0], preis: parseFloat(document.querySelector('[data-nlp="' + n + '"]').value) } : null; }).filter(Boolean);
+            return document.querySelector('[data-nl="' + n + '"]').checked ? { name: l[0], einheit: l[2] || 'fix', preis: parseFloat(document.querySelector('[data-nlp="' + n + '"]').value) } : null; }).filter(Boolean);
           if (cfg.vertrag === 'projekt') cfg.projekt_name = fl.map(function (x) { return x.name; }).join(', ');
           var ri = await sb.functions.invoke('kunde-einladen', { body: { email: em, firma: document.getElementById('nf').value, vertrag: cfg.vertrag,
             paket_std: cfg.paket_std, projekt_name: cfg.projekt_name || '', sprache: document.getElementById('nspr').value, land: nl, ust_id: nu } });
@@ -808,16 +852,18 @@
           nerr.textContent = 'Fehler: ' + x.message;
           return;
         }
-        // Preise und Festpreis-Leistungen nachtragen (als Admin erlaubt)
-        var np = { data: { id: ri.data.id } }, warn = ri.data.warnung;
-        if (np.data.id) {
-          var pu = {}; if (cfg.monatspreis != null) pu.monatspreis = cfg.monatspreis; if (cfg.stundensatz != null) pu.stundensatz = cfg.stundensatz;
-          if (Object.keys(pu).length) await sb.from('profiles').update(pu).eq('id', np.data.id);
-          if (fl.length) await sb.from('items').insert(fl.map(function (x) { return { client_id: np.data.id, art: 'Aufgabe', titel: x.name, festpreis: true, fp_leistung: x.name, fp_betrag: isNaN(x.preis) ? null : x.preis }; }));
-        }
+        // Preise, Vertragsbeginn und Leistungen nachtragen (als Admin erlaubt). Was nicht klappt, wird gemeldet.
+        var kid = ri.data.id, warn = ri.data.warnung ? ri.data.warnung + ' Bitte beim Kunden „Zugangslink schicken“ antippen. ' : '', fehlt = [];
+        var pu = {}; if (cfg.monatspreis != null) pu.monatspreis = cfg.monatspreis; if (cfg.stundensatz != null) pu.stundensatz = cfg.stundensatz;
+        var tun = async function (name, frage) { var x; try { x = await frage; } catch (y) { x = { error: y }; } if (x.error) { console.error(x.error); fehlt.push(name); } };
+        if (Object.keys(pu).length) await tun('Preis', sb.from('profiles').update(pu).eq('id', kid));
+        await tun('Vertrag und Beginn', sb.from('vertraege').insert({ client_id: kid, ab: ymd(mStart(+document.getElementById('nab').value)), vertrag: cfg.vertrag, paket_std: cfg.paket_std,
+          monatspreis: cfg.monatspreis == null ? null : cfg.monatspreis, stundensatz: cfg.stundensatz == null ? null : cfg.stundensatz, projekt_name: cfg.projekt_name || '' }));
+        if (fl.length) await tun('dazugebuchte Leistungen', sb.from('items').insert(fl.map(function (x) { return { client_id: kid, art: 'Aufgabe', titel: x.name, festpreis: true, fp_leistung: x.name, fp_einheit: x.einheit, fp_betrag: isNaN(x.preis) ? null : x.preis }; })));
         S.openInv = false; fertig(nb);
-        S.note = (warn ? 'Zugang für ' + em + ' angelegt' : 'Einladung an ' + em + ' gesendet') + (fl.length ? ', ' + fl.length + ' Festpreis-Leistung(en) angelegt' : '') + '.';
-        await load(); if (warn) { S.banner = warn + ' Bitte beim Kunden „Zugangslink schicken“ antippen.'; render(); } return;
+        S.note = (ri.data.warnung ? 'Zugang für ' + em + ' angelegt' : 'Einladung an ' + em + ' gesendet') + (fl.length && fehlt.indexOf('dazugebuchte Leistungen') < 0 ? ', ' + fl.length + ' Leistung(en) angelegt' : '') + '.';
+        if (fehlt.length) warn += 'Nicht gespeichert: ' + fehlt.join(', ') + '. Bitte beim Kunden nachtragen.';
+        await load(); if (warn) { S.banner = warn; render(); } return;
       }
       var ks = e.target.closest('summary'), kc = ks && ks.parentNode.matches('details.kc') ? ks.parentNode : null; // nicht bei inneren Aufklappern
       if (kc && kc.id === 'invbox') S.openInv = !kc.open; else if (kc) S.openK = kc.open ? null : kc.dataset.k;
@@ -858,7 +904,7 @@
         } catch (x) { b.disabled = false; b.textContent = 'Firma und Zugang speichern'; kerr.textContent = 'Fehler: ' + x.message + ' – Zugang ist noch aktiv.'; return; }
         fertig(b); S.note = 'Auftragshistorie verschickt und Zugang gesperrt.'; S.openK = null; load(); return;
       }
-      fertig(b); S.note = 'Gespeichert.'; load();
+      fertig(b); S.note = upd.aktiv ? 'Gespeichert. Der Zugang ist aktiv.' : 'Gespeichert. Der Zugang ist gesperrt.'; load();
     };
   }
 
@@ -902,6 +948,72 @@
       }
       render();
     } catch (e) { fail(e); }
+  }
+
+  // --- Admin: tägliche Sicherung in einen Ordner auf dem PC (Chrome/Edge). Eine Datei je Tag, nach 30 Tagen weg.
+  var SICH_ORDNER = 'App-Sicherung', SICH_TAGE = 30, SICH_NAME = /^ClearDesk_Sicherung_(\d{4}-\d\d-\d\d)\.json$/;
+  function merker(modus, tun) { // kleiner Speicher im Browser für den gewählten Ordner
+    return new Promise(function (ok, no) {
+      var o = indexedDB.open('cd-sicherung', 1);
+      o.onupgradeneeded = function () { o.result.createObjectStore('s'); };
+      o.onerror = function () { no(o.error); };
+      o.onsuccess = function () { var t = o.result.transaction('s', modus), q = tun(t.objectStore('s')); t.oncomplete = function () { o.result.close(); ok(q.result); }; t.onerror = t.onabort = function () { o.result.close(); no(t.error); }; };
+    });
+  }
+  function sicherungKann() { return !!(window.showDirectoryPicker && window.indexedDB); }
+  function sicherungHtml() {
+    var x = S.sich || {}, h = '<h2 style="margin:22px 0 10px">Sicherung</h2><div class="card">';
+    if (!sicherungKann()) return h + '<p class="m">Die Sicherung geht nur am PC mit Chrome oder Edge. Öffne die App dort und wähle hier deinen ClearDesk-Ordner.</p></div>';
+    h += '<div class="row sp"><b>Kopie aller Daten auf deinem PC</b><span class="st ' + (x.am && x.am.slice(0, 10) === ymd(new Date()) ? 's-ok' : 's-frage') + '">' + (x.am ? 'zuletzt ' + dtag(x.am.slice(0, 10)) + ', ' + x.am.slice(11) : x.h ? 'heute noch nicht' : 'nicht eingerichtet') + '</span></div>';
+    h += '<p class="m">' + (x.h ? 'Ordner: „' + esc(x.h.name) + '“, darin „' + SICH_ORDNER + '“. Solange die App am PC offen ist, sichert sie von selbst. Dateien, die älter als ' + SICH_TAGE + ' Tage sind, löscht sie.'
+      : 'Wähle einmal deinen ClearDesk-Ordner. Chrome fragt nach der Erlaubnis: Dort „Bei jedem Besuch zulassen“ nehmen, dann läuft es ab jetzt von selbst.') + '</p>';
+    if (x.fehler) h += '<p class="err" role="alert">' + esc(x.fehler) + '</p>';
+    return h + '<div class="act">' + (x.h ? '<button class="btn" data-sich="jetzt">Jetzt sichern</button>' : '') + '<button class="' + (x.h ? 'btn2' : 'btn') + '" data-sich="ordner">' + (x.h ? 'Anderen Ordner wählen' : 'Ordner wählen') + '</button></div></div>';
+  }
+  async function sicherungPruefen(erst) {
+    if (!sicherungKann()) return;
+    if (erst || !S.sich) { try { S.sich = (await merker('readonly', function (s) { return s.get('ordner'); })) || {}; } catch (e) { S.sich = {}; } if (S.tab === 'kunden' && !tippt()) render(); }
+    var x = S.sich; if (!x.h || x.laeuft) return;
+    var heute = x.am && x.am.slice(0, 10) === ymd(new Date());
+    if (heute && (x.sig === S.sig || Date.now() - (x.ms || 0) < 6e5)) return; // heute schon gesichert und nichts Neues, sonst höchstens alle 10 Minuten
+    try {
+      if (await x.h.queryPermission({ mode: 'readwrite' }) !== 'granted') { if (!heute && erst) { S.banner = 'Heute noch nicht gesichert. Bitte unter Kunden bei „Sicherung“ auf „Jetzt sichern“ tippen.'; if (!tippt()) render(); } return; }
+      await sichern();
+    } catch (e) { sicherungFehler(e); if (!heute && erst) { S.banner = S.sich.fehler; if (!tippt()) render(); } }
+  }
+  function sicherungFehler(e) {
+    console.error(e);
+    S.sich.fehler = e && e.name === 'NotFoundError' ? 'Sicherung nicht möglich: Der Ordner ist nicht erreichbar. Ist das Laufwerk angeschlossen und entsperrt?' : 'Sicherung nicht möglich: ' + ((e && e.message) || e);
+  }
+  async function sichern() {
+    var x = S.sich, sig = S.sig; x.laeuft = true;
+    try {
+      var tab = ['profiles', 'items', 'zeiten', 'nachrichten', 'vertraege'], d = await Promise.all(tab.map(function (t) { return alle(function () { return sb.from(t).select('*').order('id'); }); }));
+      var j = { was: 'Sicherung ClearDesk Kunden-App', erstellt: new Date().toISOString() }; tab.forEach(function (t, n) { j[t] = d[n]; });
+      if (!j.profiles.length) throw new Error('keine Daten erhalten');
+      var o = await x.h.getDirectoryHandle(SICH_ORDNER, { create: true });
+      var f = await o.getFileHandle('ClearDesk_Sicherung_' + ymd(new Date()) + '.json', { create: true }), w = await f.createWritable();
+      var txt = JSON.stringify(j, null, 1); await w.write(txt); await w.close();
+      if ((await f.getFile()).size !== new Blob([txt]).size) throw new Error('Datei unvollständig');
+      var g = new Date(); g.setDate(g.getDate() - SICH_TAGE); var grenze = ymd(g), alt = [];
+      for await (var n of o.keys()) { var m = n.match(SICH_NAME); if (m && m[1] < grenze) alt.push(n); }
+      for (var q = 0; q < alt.length; q++) await o.removeEntry(alt[q]);
+      var jetzt = new Date();
+      Object.assign(x, { am: ymd(jetzt) + ' ' + String(jetzt.getHours()).padStart(2, '0') + ':' + String(jetzt.getMinutes()).padStart(2, '0'), ms: +jetzt, sig: sig, fehler: '' });
+      await merker('readwrite', function (s) { return s.put({ h: x.h, am: x.am }, 'ordner'); });
+    } finally { x.laeuft = false; }
+    if (S.tab === 'kunden' && !tippt()) render();
+  }
+  async function sicherungKlick(b) {
+    S.note = ''; S.banner = '';
+    try {
+      if (!S.sich) S.sich = {};
+      if (b.dataset.sich === 'ordner') { var h = await window.showDirectoryPicker({ id: 'cleardesk', mode: 'readwrite' }); S.sich = { h: h }; }
+      else if (await S.sich.h.requestPermission({ mode: 'readwrite' }) !== 'granted') throw new Error('Chrome hat keine Erlaubnis für den Ordner.');
+      b.disabled = true; b.textContent = 'Wird gesichert …';
+      await sichern(); S.note = 'Gesichert in „' + S.sich.h.name + '“, Ordner „' + SICH_ORDNER + '“.';
+    } catch (e) { if (e && e.name === 'AbortError') return; sicherungFehler(e); }
+    render();
   }
 
   // ---------- PDF: Stundennachweis und Auftragshistorie (entstehen im Browser) ----------
@@ -980,7 +1092,7 @@
       K.band(T('Geleistete Stunden'));
       ko.eintraege.forEach(function (z) {
         var i = S.items.find(function (x) { return x.id === z.item_id; }) || { titel: '' }, t = i.titel.replace(/\s+/g, ' ');
-        K.row(dt(z.tag + 'T12:00') + ' · ' + (t.length > 160 ? t.slice(0, 160) + '…' : T(t)) + (i.festpreis ? ' (' + T('Festpreis') + ')' : ''), hh(z.minuten));
+        K.row(dt(z.tag + 'T12:00') + ' · ' + (t.length > 160 ? t.slice(0, 160) + '…' : i.titel === i.fp_leistung ? T(t) : t) + (i.festpreis ? ' (' + fpArt(i) + ')' : ''), hh(z.minuten));
       });
       if (!ko.eintraege.length) K.text(T('Keine Zeiten in diesem Monat.'), { color: K.grey });
       K.band(T('Zusammenfassung'));
@@ -992,6 +1104,7 @@
         if (ko.used > ges) K.row(T('Zusatzstunden über dem Paket (werden extra berechnet)'), hh(ko.used - ges), true);
       } else K.row(T('Stunden nach Aufwand'), hh(ko.used), true);
       if (ko.fest) K.row(T('Stunden für Festpreis-Aufträge (separat)'), hh(ko.fest));
+      if (ko.extra) K.row(T('Stunden mit eigenem Stundensatz (separat)'), hh(ko.extra));
       K.abstand(10);
       K.text('ClearDesk · www.cleardesk-service.de · ' + MAIL, { size: 9, color: K.grey });
       var bytes = await K.bytes();
@@ -1002,7 +1115,7 @@
 
   async function historiePdf(k, items, zeiten, msgs, fuerKunde) {
     var K = await pdfBau(T('Auftragshistorie')), text = K.text, band = K.band, row = K.row, grey = K.grey, d = dt;
-    var fp = T('Festpreis'), titel = function (i) { return i.titel === i.fp_leistung ? T(i.titel) : i.titel; };
+    var titel = function (i) { return i.titel === i.fp_leistung ? T(i.titel) : i.titel; };
     text(k.firma || k.email, { size: 14, bold: true });
     text(k.email + ' · ' + T('Kunde seit {d}', { d: d(k.created_at) }) + ' · ' + T('erstellt am {d}', { d: d(new Date()) }), { color: grey });
     text(T('Vertrag') + ': ' + vText(V(k, 0)), { color: grey });
@@ -1012,26 +1125,27 @@
       var mins = zeiten.filter(function (z) { return z.item_id === i.id; }).reduce(function (a, z) { return a + z.minuten; }, 0);
       row(d(i.created_at) + ' · ' + T(i.art) + ' · #' + i.id + '\n' + titel(i) + (i.frist ? '\n' + T('Frist') + ': ' + dtag(i.frist) : '') +
         msgs.filter(function (m) { return m.item_id === i.id; }).map(function (m) { return '\n' + (m.von === 'cd' ? 'ClearDesk' : fuerKunde ? T('Sie') : 'Kunde') + ' (' + d(m.created_at) + '): ' + m.text; }).join('') +
-        (i.festpreis ? '\n' + fp + ': ' + T(i.fp_leistung || '') + (i.fp_betrag != null ? ' - ' + eur(i.fp_betrag) : '') : ''),
+        (i.festpreis ? '\n' + fpArt(i) + ': ' + T(i.fp_leistung || '') + (i.fp_betrag != null ? ' - ' + eur(i.fp_betrag) + (jeStd(i) ? '/' + T('Std.') : '') : '') : ''),
         T(LBL[i.status]) + (mins ? ' · ' + hh(mins) : ''));
     });
     band(T('Stunden je Monat'));
-    var fest = {}; items.forEach(function (i) { if (i.festpreis) fest[i.id] = 1; });
-    var bm = {}; zeiten.forEach(function (z) { var key = z.tag.slice(0, 7), e = bm[key] || (bm[key] = { p: 0, f: 0 }); if (fest[z.item_id]) e.f += z.minuten; else e.p += z.minuten; });
+    var fest = {}; items.forEach(function (i) { if (i.festpreis) fest[i.id] = fpArt(i); });
+    var bm = {}; zeiten.forEach(function (z) { var key = z.tag.slice(0, 7), e = bm[key] || (bm[key] = { p: 0, f: {} }), fa = fest[z.item_id]; if (fa) e.f[fa] = (e.f[fa] || 0) + z.minuten; else e.p += z.minuten; });
     var keys = Object.keys(bm).sort();
     if (!keys.length) text(T('Keine Zeiten gebucht.'), { color: grey });
     keys.forEach(function (key) { var e = bm[key], p2 = key.split('-');
-      row(new Date(+p2[0], +p2[1] - 1, 15).toLocaleDateString(loc(), { month: 'long', year: 'numeric' }), hh(e.p) + (e.f ? ' (+ ' + hh(e.f) + ' ' + fp + ')' : '')); });
+      row(new Date(+p2[0], +p2[1] - 1, 15).toLocaleDateString(loc(), { month: 'long', year: 'numeric' }), hh(e.p) + Object.keys(e.f).map(function (x) { return ' (+ ' + hh(e.f[x]) + ' ' + x + ')'; }).join('')); });
     band(T('Stundennachweis'));
     if (!zeiten.length) text(T('Keine Zeiten gebucht.'), { color: grey });
     zeiten.slice().sort(function (a, b) { return a.tag.localeCompare(b.tag); }).forEach(function (z) {
       var i = items.find(function (x) { return x.id === z.item_id; });
-      row(dtag(z.tag) + ' · ' + (i ? titel(i).slice(0, 90) : '#' + z.item_id) + (fest[z.item_id] ? ' (' + fp + ')' : ''), hh(z.minuten)); });
+      row(dtag(z.tag) + ' · ' + (i ? titel(i).slice(0, 90) : '#' + z.item_id) + (fest[z.item_id] ? ' (' + fest[z.item_id] + ')' : ''), hh(z.minuten)); });
     var fps = items.filter(function (i) { return i.festpreis; });
     if (fps.length) {
-      band(T('Leistungen zum Festpreis'));
-      fps.forEach(function (i) { row(d(i.created_at) + ' · ' + T(i.fp_leistung || i.titel) + ' (' + T(LBL[i.status]) + ')', i.fp_betrag != null ? eur(i.fp_betrag) : '-'); });
-      row(T('Summe netto'), eur(fps.reduce(function (a, i) { return a + (+i.fp_betrag || 0); }, 0)), true);
+      band(T('Leistungen mit eigenem Preis'));
+      var fs = function (i) { return fpSumme(i, minutenVon(i.id, zeiten)); };
+      fps.forEach(function (i) { row(d(i.created_at) + ' · ' + T(i.fp_leistung || i.titel) + (jeStd(i) ? ', ' + hh(minutenVon(i.id, zeiten)) + ' × ' + eur(i.fp_betrag || 0) : '') + ' (' + T(LBL[i.status]) + ')', fs(i) != null ? eur(fs(i)) : '-'); });
+      row(T('Summe netto'), eur(fps.reduce(function (a, i) { return a + (fs(i) || 0); }, 0)), true);
     }
     K.abstand(10);
     text(fuerKunde ? T('Diese Übersicht dient Ihren Unterlagen. Maßgeblich für Beträge sind die Rechnungen von ClearDesk.') : 'Interne Sicherung vor dem Löschen des Kundenzugangs. Maßgeblich für Beträge sind die Rechnungen von ClearDesk.', { size: 9, color: grey });
@@ -1039,11 +1153,10 @@
     return await K.bytes();
   }
   async function kundenPdf(k, fuerKunde) {
-    var r = await Promise.all(['items', 'zeiten', 'nachrichten'].map(function (t) { return sb.from(t).select('*').eq('client_id', k.id).order('id'); }));
-    r.forEach(function (x) { if (x.error) throw new Error(x.error.message); });
+    var r = await Promise.all(['items', 'zeiten', 'nachrichten'].map(function (t) { return alle(function () { return sb.from(t).select('*').eq('client_id', k.id).order('id'); }); }));
     await ladePdfLib();
     if (fuerKunde) setLang(k.sprache);
-    try { return await historiePdf(k, r[0].data, r[1].data, r[2].data, fuerKunde); } finally { if (fuerKunde) setLang('de'); }
+    try { return await historiePdf(k, r[0], r[1], r[2], fuerKunde); } finally { if (fuerKunde) setLang('de'); }
   }
   async function sichereKunde(k) {
     var name = 'ClearDesk_Auftragshistorie_' + dateiName(k.firma || k.email) + '_' + ymd(new Date()) + '.pdf';
@@ -1060,7 +1173,7 @@
     S.user = u;
     if (S.setzt) return; // Passwort wird gerade gespeichert, danach lädt die App selbst
     if (!u) {
-      Object.assign(S, { me: null, items: [], zeiten: [], msgs: [], kunden: [], vertraege: [], drafts: {}, faktoren: [], enr: null, doc: null, mfa: false, sig: '', note: '', banner: '', tab: 'senden', filter: 'offen', off: 0, openK: null, openInv: false });
+      Object.assign(S, { me: null, items: [], zeiten: [], msgs: [], kunden: [], vertraege: [], summen: [], ueb: {}, sich: null, drafts: {}, faktoren: [], enr: null, doc: null, mfa: false, sig: '', note: '', banner: '', tab: 'senden', filter: 'offen', off: 0, openK: null, openInv: false });
       if (gemerkt()) setLang(gemerkt());
       render(); return;
     }
